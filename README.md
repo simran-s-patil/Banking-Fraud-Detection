@@ -1,10 +1,10 @@
-# Banking Transaction and Fraud Detection System
+# Sentinel – Banking Transaction and Fraud Detection System
 
-An academic database management and machine learning prototype developed for the **DBMS Course (CD252IA)** at **RV College of Engineering**, Bengaluru.
+An academic database management, machine learning, and enterprise fraud intelligence application developed for the **DBMS Course (CD252IA)** at **RV College of Engineering**, Bengaluru.
 
 ---
 
-## 👥 Project Team
+## Project Team
 
 - **Sharvani Mysoremath** (1RV24CI113)
 - **Janvi S Hegde** (1RV24CI145)
@@ -12,116 +12,136 @@ An academic database management and machine learning prototype developed for the
 
 ---
 
-## 📌 Project Overview
+## Architecture & Technology Stack
 
-This project implements a normalized relational database in **MySQL 8.x** integrated with a Python-based fraud detection pipeline. It handles transaction processing across two primary channels within a unified relational structure:
-1. **Real-Time P2P/UPI Transfers** (account-to-account and UPI-addressed payments).
-2. **Card-Not-Present (CNP) / E-Commerce Transactions** (merchant transactions with tokenized card references).
-
-The system enforces data integrity through primary keys, foreign keys (`RESTRICT` actions to preserve auditability), multi-column `CHECK` constraints, and category-enforcing database triggers.
-
----
-
-## 🚀 5-Phase Development Roadmap
-
-The project is structured into five sequential phases:
-
-```
-Phase 1: Database Foundation (Complete, Validated on MySQL 8.0)
-Phase 2: Synthetic Data Generation & Population (Complete, Validated Offline & SQL)
-Phase 3: Fraud Detection ML Pipeline (Feature Engineering, Logistic Regression & Random Forest)
-Phase 4: Backend & DBMS Integration (Alert Generation, Investigation Workflows, Optimization)
-Phase 5: Application & Final Validation (Streamlit Monitoring UI & End-to-End Demo)
-```
-
-- **Phase 1: Database Foundation**  
-  - Relational architecture covering 8 entities: `Customer`, `AccountType`, `Account`, `TransactionType`, `Merchant`, `Transaction`, `Fraud_Alert`, `Investigation`.
-  - Enforces non-negative balances, PAN protection guards (`NFR-03`), and P2P vs. CNP channel invariants via triggers.
-  - Automated test harness with 92 unit and constraint tests running inside an isolated, rolled-back transaction.
-- **Phase 2: Synthetic Data Generation & Population**  
-  - Deterministic, seeded Python generator producing 20,000 realistic transactions (60% P2P, 40% CNP).
-  - Simulates 7 fraud patterns (`high_amount`, `velocity_burst`, `odd_hour`, `fan_out`, `merchant_anomaly`, `card_testing`, `device_geo_change`) and 7 matched legitimate look-alikes.
-  - Full double-entry ledger replay ensuring non-negative balances and exact reconciliation.
-  - Fail-closed guard (`sp_seed_guard`) and 55-assertion SQL validation suite.
-- **Phase 3: Fraud Detection ML Pipeline** *(Upcoming)*  
-  - Feature engineering across velocity, time, amount distributions, and merchant category risk.
-  - Baseline Logistic Regression and Random Forest classification.
-  - Model evaluation via Precision, Recall, F1-Score, and Confusion Matrix.
-- **Phase 4: Backend & DBMS Integration** *(Upcoming)*  
-  - Automated scoring pipeline and fraud alert creation.
-  - Compliance investigator workflow management.
-- **Phase 5: Application & Final Validation** *(Upcoming)*  
-  - Streamlit dashboard with real-time transaction monitoring and alert review interfaces.
+- **Database Engine:** MySQL (`banking_fraud_detection`, InnoDB, `utf8mb4`)
+  - Core tables: `Customer`, `AccountType`, `Account`, `TransactionType`, `Merchant`, `Transaction`, `Fraud_Alert`, `Investigation`
+  - Auth tables (`database/migrations/001_add_users_table.sql`): `users`, `auth_sessions`
+  - Model tracking (`database/migrations/002_add_model_version_to_transaction.sql`): `Transaction.ModelVersion`
+- **Backend API:** Python 3.11+, FastAPI, `mysql-connector-python`, `argon2-cffi`, `python-dotenv`, Uvicorn
+- **Machine Learning Pipeline (`ml/`):** pandas, NumPy, scikit-learn (`1.8.0`), joblib (`1.5.3`) — Logistic Regression & Random Forest pipelines + training-derived `merchant_risk_rate` mapping (`ml/models/merchant_risk_rate_disposable_33070.json`)
+- **Frontend:** React 18, TypeScript, Vite, Tailwind CSS, TanStack Query, Axios, Recharts, Lucide Icons
 
 ---
 
-## 📂 Repository Structure
+## Local Setup & Running the Application
 
-```text
-Banking-Fraud-Detection/
-├── database/                           # MySQL 8.x schema DDL and verification suites
-│   ├── schema.sql                      # Core DDL for 8 tables, indexes, constraints, triggers
-│   ├── master_data.sql                 # Idempotent reference data seeding
-│   ├── upgrade_existing_schema.sql     # Safe schema repair & upgrade script
-│   ├── verification.sql                # 92 positive/negative validation tests
-│   ├── seed_data.sql                   # 20,000 synthetic transaction records (4.1 MB)
-│   ├── validate_seed_data.sql          # 55 SQL assertion checks & content fingerprints
-│   └── inspect_environment.sql         # 100% read-only pre-deployment diagnostic tool
-├── data_generation/                    # Python synthetic data generation engine
-│   ├── config.py                       # Configuration parameters, distributions, and pools
-│   ├── generate_data.py                # Deterministic dataset generator (seed 42)
-│   ├── validate_data.py                # 74 offline integrity and envelope checks
-│   ├── README.md                       # Data generation documentation
-│   └── output/                         # Generated artifacts (labels, opening balances, manifest)
-├── docs/                               # Architecture, designs, and deployment guides
-│   ├── ARCHITECTURE_DECISIONS.md       # Rationale for constraint and schema choices
-│   ├── DATABASE_DEPLOYMENT_GUIDE.md    # Deployment runbooks and error handling
-│   ├── DATABASE_DESIGN.md              # Column-level schema specification
-│   ├── PHASE_TRACKER.md                # 5-phase project milestone tracker
-│   ├── PROJECT_CONTEXT.md              # Academic scope, constraints, and requirements
-│   ├── PROJECT_HANDOVER.md             # Antigravity migration and audit report
-│   ├── PHASE2_DATA_GENERATION.md       # Synthetic dataset generation report
-│   ├── Banking_Requirements.docx.docx  # Source requirements specification
-│   ├── Banking_ER_Notes.docx.docx      # Source ER specifications
-│   ├── Banking_Fraud_Detection_DFD.pdf # Source Level-1 Data Flow Diagram
-│   └── Banking_Synopsis.pdf.pdf        # Submitted project synopsis
-└── README.md                           # Project documentation
+### 1. Database Setup & Migrations
+
+Ensure MySQL is running and execute in order:
+
+```sql
+SOURCE database/schema.sql;
+SOURCE database/master_data.sql;
+SOURCE database/upgrade_existing_schema.sql;
+SOURCE database/seed_data.sql;
+SOURCE database/migrations/001_add_users_table.sql;
+SOURCE database/migrations/002_add_model_version_to_transaction.sql;
 ```
 
+### 2. Environment Variables (`.env`)
+
+Create or verify `.env` in the repository root (never commit secrets):
+
+```env
+BANKING_DB_HOST='127.0.0.1'
+BANKING_DB_PORT='3306'
+BANKING_DB_USER='<your-mysql-user>'
+BANKING_DB_PASSWORD='<your-mysql-password>'
+BANKING_DB_NAME='banking_fraud_detection'
+BANKING_DB_ALLOW_LOCAL='1'
+AUTH_SECRET_KEY='<at-least-32-character-random-secret>'
+# Optional:
+# AUTH_SESSION_TTL_MINUTES='60'
+# AUTH_COOKIE_SECURE='false'
+```
+
+### 3. Python Virtual Environment & Analyst Account
+
+```bash
+# Install backend + ML dependencies in ./venv
+./venv/bin/pip install -r ml/requirements.txt
+
+# Provision an Analyst or Investigator user (Argon2id hashed)
+./venv/bin/python -m backend.create_user
+```
+
+### 4. Start Backend & Frontend Locally
+
+Terminal 1 — FastAPI backend (`http://127.0.0.1:8000`):
+
+```bash
+./venv/bin/uvicorn backend.main:app --host 127.0.0.1 --port 8000 --reload
+```
+
+Terminal 2 — React/Vite frontend (`http://localhost:5173`, proxies `/api` to `http://localhost:8000`):
+
+```bash
+npm --prefix frontend install
+npm --prefix frontend run dev
+```
+
+### 5. Running Tests & Builds
+
+```bash
+# Backend unit & API route tests
+./venv/bin/pytest -v
+
+# Frontend TypeScript check and production build
+npm --prefix frontend run type-check
+npm --prefix frontend run build
+```
+
 ---
 
-## 🛠️ Technology Stack
+## API Reference (`/api/v1`)
 
-- **Database Engine:** MySQL 8.x (requires >= 8.0.29 for `IF NOT EXISTS` trigger and routine clauses)
-- **Database Architecture:** InnoDB, `utf8mb4` encoding, `utf8mb4_0900_ai_ci` collation
-- **Programming Language:** Python 3.11+
-- **Machine Learning & Analytics:** pandas, NumPy, scikit-learn, joblib
-- **Visualization & UI:** Streamlit, Plotly
+All endpoints except `/api/v1/health` and `/api/v1/auth/login` require a valid `HttpOnly` signed session cookie (`bfd_session`). All state-changing endpoints (`POST`, `PATCH`) also require the `X-CSRF-Token` header returned by `/api/v1/auth/login` or `/api/v1/auth/me`.
+
+### Authentication & Health
+- `GET /api/v1/health` — Public API and MySQL connectivity health check.
+- `POST /api/v1/auth/login` — Authenticate with `identifier` (username or email) and `password`; sets `HttpOnly` `bfd_session` cookie and returns `{ user, csrf_token, expires_at }`.
+- `GET /api/v1/auth/me` — Rehydrate active user and `csrf_token`.
+- `POST /api/v1/auth/logout` — Revoke server-side session and clear cookie (requires CSRF).
+
+### Overview Dashboard
+- `GET /api/v1/overview/metrics` — Aggregate counts (`total_transactions`, `total_customers`, `fraudulent_transactions`, `legitimate_transactions`, `scored_transactions`, `unscored_transactions`, `fraud_rate`, `high_risk_transactions`, `open_alerts`).
+- `GET /api/v1/overview/analytics` — `risk_distribution`, `channel_breakdown`, `alert_breakdown`, `investigation_breakdown`, and monthly `transaction_trends`.
+
+### Transactions & ML Scoring
+- `GET /api/v1/transactions` — Filter by `transaction_id`, `account_number`, `date_from`, `date_to`, `min_amount`, `max_amount`, `risk_status`, `fraud_prediction`, `transaction_type`, with `limit` and `offset`; returns `{ transactions, count, total, limit, offset }`.
+- `GET /api/v1/transactions/{transaction_id}` — Detailed transaction record (channel, merchant, device/IP/location/token, ML score/prediction/risk/model version) and prior sender history.
+- `GET /api/v1/scoring/models` — List available trained ML models, thresholds, and validation/test metrics.
+- `POST /api/v1/scoring/run` — Score unscored transactions (or specified `transaction_ids`, with optional `rescore` and `auto_create_alerts`). Uses strictly prior sender history and training-derived `merchant_risk_rate`. Requires CSRF.
+- `POST /api/v1/transactions/{transaction_id}/score` — Score or explicitly rescore a single transaction. Requires CSRF.
+
+### Customers
+- `GET /api/v1/customers` — Filter by `search` (name/email/phone), `customer_id`, `account_number`, `account_type`, `min_balance`, `max_balance`, `limit`, `offset`; returns `{ customers, count, total, limit, offset }`.
+- `GET /api/v1/customers/{customer_id}` — Customer profile, linked accounts, and paginated associated transaction history.
+
+### Fraud Alerts
+- `GET /api/v1/alerts` — List alerts filtered by `review_status`, `risk_status`, `limit`, `offset`; returns `{ alerts, count, total, limit, offset }`.
+- `GET /api/v1/alerts/{alert_id}` — Single alert with linked transaction and investigation reference.
+- `POST /api/v1/alerts/generate` — Idempotently generate `Fraud_Alert` rows for scored `FRAUDULENT`/`HIGH`-risk transactions without existing alerts. Requires CSRF.
+- `PATCH /api/v1/alerts/{alert_id}/status` — Transition `ReviewStatus` (`OPEN`, `UNDER_REVIEW`, `FALSE_POSITIVE`, `CONFIRMED_FRAUD`, `CLOSED`). Requires CSRF.
+
+### Investigations
+- `GET /api/v1/investigations` — List investigations filtered by `resolution_status`, `outcome`, `limit`, `offset`.
+- `GET /api/v1/investigations/{investigation_id}` — Detailed investigation with linked alert and transaction data.
+- `POST /api/v1/investigations` — Create an investigation for an alert (moves `OPEN` alert to `UNDER_REVIEW`). Requires CSRF.
+- `PATCH /api/v1/investigations/{investigation_id}` — Update `notes`, `outcome`, `resolution_status`, and optional `resolution_date`; enforces `chk_investigation_resolution` and syncs linked alert status upon resolution. Requires CSRF.
+
+### Graph-Based Fraud Intelligence & Hybrid Risk Assessment
+- `GET /api/v1/graph/overview` — Global NetworkX directed weighted graph topology (`node_count`, `edge_count`, components, communities, cycles, top PageRank accounts).
+- `GET /api/v1/graph/accounts/{account_number}` — Account centrality, degrees, weighted flows, repeated counterparties, and explainable structural pattern indicators.
+- `GET /api/v1/graph/accounts/{account_number}/neighbors` — 1-hop or 2-hop ego-network nodes (`ACCOUNT`, `EXTERNAL_UPI`, `MERCHANT`) and directed weighted edges.
+- `GET /api/v1/graph/clusters` — Detected transaction communities ranked by flagged exposure and volume.
+- `GET /api/v1/graph/suspicious-patterns` — Explainable suspicious account patterns (`HIGH_FAN_OUT`, `HIGH_FAN_IN`, `POTENTIAL_MULE_RELAY`, `CIRCULAR_TRANSFER`, `REPEATED_RAPID_TRANSFERS`, `FLAGGED_NEIGHBOR_EXPOSURE`).
+- `GET /api/v1/graph/transactions/{transaction_id}` — Strictly prior-only temporal graph risk indicators for one transaction.
+- `GET /api/v1/hybrid/transactions/{transaction_id}` — Combined explainable assessment returning separate ML fraud probability, behavioural anomaly indicators, graph risk indicators, and weighted hybrid risk score.
 
 ---
 
-## 🛡️ Database Deployment & Verification
+## Academic Integrity & Data Ethics
 
-To verify or deploy the database on a local MySQL 8.x server:
-
-1. **Pre-Deployment Inspection:**
-   Execute `database/inspect_environment.sql` in MySQL Workbench to confirm version compatibility and examine existing schemas.
-2. **Execute Deployment Scripts in Order:**
-   ```sql
-   database/schema.sql                  -- Creates database and tables
-   database/master_data.sql             -- Seeds reference data
-   database/upgrade_existing_schema.sql -- Applies missing CHECKs/indexes
-   ```
-3. **Run Test Harness:**
-   Reconnect to the server in Workbench (`Query > Reconnect to Server`), then run:
-   ```sql
-   database/verification.sql            -- Verifies 92 tests (expected failed = 0, rollback = PASS)
-   ```
-4. **Populate Synthetic Data:**
-   Run `database/seed_data.sql`, followed by `database/validate_seed_data.sql` (all 55 assertions must return `PASS`).
-
----
-
-## 📜 Academic Integrity & Data Ethics
-
-This project is conducted exclusively using **synthetically generated data**. No real banking accounts, customer identities, credit card numbers, or live banking APIs are utilized. In accordance with ethical constraints (`NFR-12`), fraud prediction scores serve as investigative review signals rather than conclusive proof of fraud.
+This project uses exclusively **synthetically generated data** (`data_generation/`). Fraud probabilities and alerts serve as investigative review signals (`NFR-12`) rather than conclusive proof of fraud.

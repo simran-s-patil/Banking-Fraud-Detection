@@ -8,6 +8,10 @@ computed separately in `add_merchant_risk_rate`, after the train/val/test
 split is known, with leave-one-out encoding on the training rows (see its
 docstring) so it never leaks the target into itself.
 
+Live inference uses `build_inference_features()` together with the frozen
+training-split `merchant_risk_rate` mapping artifact and never touches ground-truth
+labels (`IsFraud`, `Scenario`, `Pattern`).
+
 Kept in sync by hand with data_generation/config.py (duplicated rather than
 imported, to avoid a cross-package sys.path hack for five constants).
 """
@@ -57,7 +61,7 @@ NUMERIC_FEATURES = [
     "device_changed_for_account",
     "location_changed_for_account",
     "has_device_history",
-    # merchant_risk_rate is added later by add_merchant_risk_rate()
+    # merchant_risk_rate is added later by add_merchant_risk_rate() or apply_merchant_risk_mapping()
 ]
 CATEGORICAL_FEATURES = [
     "sender_account_type",
@@ -68,6 +72,25 @@ ABLATION_DROP_FEATURE = "is_high_risk_category"
 # Full numeric list including merchant_risk_rate, which add_merchant_risk_rate()
 # appends after the split is known -- see that function's docstring.
 ALL_NUMERIC_FEATURES = NUMERIC_FEATURES + ["merchant_risk_rate"]
+
+REQUIRED_RAW_COLUMNS = {
+    "TransactionID",
+    "TransactionTimestamp",
+    "Amount",
+    "SenderAccountNumber",
+    "ReceiverAccountNumber",
+    "ReceiverUPIID",
+    "TransactionTypeName",
+    "MerchantID",
+    "MerchantCategory",
+    "DeviceID",
+    "IPAddress",
+    "Location",
+    "CardReferenceToken",
+    "SenderCustomerID",
+    "SenderAccountType",
+    "SenderAccountCreatedAt",
+}
 
 
 def _sender_prior_features(g: pd.DataFrame) -> dict:
@@ -132,8 +155,18 @@ def _device_location_change(g: pd.DataFrame) -> dict:
     }
 
 
-def build_features(raw: pd.DataFrame) -> pd.DataFrame:
-    df = raw.sort_values(["TransactionTimestamp", "TransactionID"]).reset_index(drop=True).copy()
+def _compute_base_features(raw: pd.DataFrame) -> pd.DataFrame:
+    """Compute all label-free prior-history and point-in-time features."""
+    missing_cols = REQUIRED_RAW_COLUMNS - set(raw.columns)
+    if missing_cols:
+        raise ValueError(f"Missing required raw feature columns: {sorted(missing_cols)}")
+    if raw.empty:
+        raise ValueError("Cannot engineer features from an empty DataFrame.")
+
+    df = raw.copy()
+    df["TransactionTimestamp"] = pd.to_datetime(df["TransactionTimestamp"])
+    df["SenderAccountCreatedAt"] = pd.to_datetime(df["SenderAccountCreatedAt"])
+    df = df.sort_values(["TransactionTimestamp", "TransactionID"]).reset_index(drop=True)
     df["is_p2p"] = (df["TransactionTypeName"] == "P2P_UPI").astype(int)
 
     # ---- Common ----
@@ -164,8 +197,14 @@ def build_features(raw: pd.DataFrame) -> pd.DataFrame:
     sender_groups = df.groupby("SenderAccountNumber", group_keys=False, sort=False)
     df["has_sender_history"] = (sender_groups.cumcount() > 0).astype(int)
 
-    sender_cols = ["sender_txn_count_10m", "sender_txn_count_60m", "sender_txn_count_1440m",
-                   "sender_amount_sum_60m", "_prior_mean", "_prior_std"]
+    sender_cols = [
+        "sender_txn_count_10m",
+        "sender_txn_count_60m",
+        "sender_txn_count_1440m",
+        "sender_amount_sum_60m",
+        "_prior_mean",
+        "_prior_std",
+    ]
     for col in sender_cols:
         df[col] = np.nan
     for _, g in sender_groups:
@@ -177,7 +216,7 @@ def build_features(raw: pd.DataFrame) -> pd.DataFrame:
     df["amount_zscore_sender"] = ((df["amount"] - df["_prior_mean"]) / safe_std).fillna(0.0)
     df.drop(columns=["_prior_mean", "_prior_std"], inplace=True)
 
-    # ---- P2P-specific (0/"not applicable" for CNP rows) ----
+    # ---- P2P-specific ----
     df["is_new_receiver"] = 0
     df["sender_fanout_60m"] = 0.0
     df["sender_fanout_1440m"] = 0.0
@@ -190,9 +229,7 @@ def build_features(raw: pd.DataFrame) -> pd.DataFrame:
         for col, values in result.items():
             df.loc[g.index, col] = values
 
-    # ---- CNP-specific (0/"not applicable" for P2P rows; confirmed empirically
-    # that the generator only populates Device/IP/Location/CardReferenceToken/
-    # Merchant for CNP rows -- see handoff.md 2026-11-23 follow-up) ----
+    # ---- CNP-specific ----
     df["merchant_category"] = df["MerchantCategory"].fillna("NOT_APPLICABLE")
     df["is_high_risk_category"] = df["MerchantCategory"].isin(HIGH_RISK_CATEGORIES).astype(int)
     df["has_device_id"] = df["DeviceID"].notna().astype(int)
@@ -215,10 +252,67 @@ def build_features(raw: pd.DataFrame) -> pd.DataFrame:
         for col, values in result.items():
             df.loc[g.index, col] = values
 
+    return df
+
+
+def build_features(raw: pd.DataFrame) -> pd.DataFrame:
+    df = _compute_base_features(raw)
     keep = (
         ["TransactionID", "TransactionTimestamp", "TransactionTypeName", "is_p2p",
          "IsFraud", "Scenario", "Pattern", "MerchantID"]
         + NUMERIC_FEATURES
+        + CATEGORICAL_FEATURES
+    )
+    return df[keep].copy()
+
+
+def compute_merchant_risk_mapping(feature_df: pd.DataFrame, split: pd.Series) -> dict:
+    """Compute the training-split-only merchant fraud-rate mapping for inference."""
+    train_mask = (split == "train").to_numpy()
+    train = feature_df.loc[train_mask]
+    if train.empty:
+        raise ValueError("Training split is empty; cannot compute merchant_risk_rate mapping.")
+    global_rate = float(train["IsFraud"].mean())
+    merchant_sum = train.groupby("MerchantID")["IsFraud"].sum()
+    merchant_count = train.groupby("MerchantID")["IsFraud"].count()
+    plain_rate = {
+        str(int(mid)): float(merchant_sum.loc[mid] / merchant_count.loc[mid])
+        for mid in merchant_sum.index
+        if pd.notna(mid)
+    }
+    return {
+        "global_rate": global_rate,
+        "merchant_rates": plain_rate,
+        "train_row_count": int(len(train)),
+        "train_fraud_count": int(train["IsFraud"].sum()),
+    }
+
+
+def apply_merchant_risk_mapping(df: pd.DataFrame, mapping: dict) -> pd.DataFrame:
+    """Apply a persisted training-derived merchant_risk_rate mapping without labels."""
+    if "global_rate" not in mapping or "merchant_rates" not in mapping:
+        raise ValueError("Invalid merchant risk mapping artifact.")
+
+    df = df.copy()
+    global_rate = float(mapping["global_rate"])
+    rates_by_id = {int(k): float(v) for k, v in mapping["merchant_rates"].items()}
+
+    def _lookup_rate(mid) -> float:
+        if pd.isna(mid):
+            return global_rate
+        return rates_by_id.get(int(mid), global_rate)
+
+    df["merchant_risk_rate"] = df["MerchantID"].map(_lookup_rate).astype(float)
+    return df
+
+
+def build_inference_features(raw: pd.DataFrame, merchant_risk_mapping: dict) -> pd.DataFrame:
+    """Construct inference features strictly without ground-truth labels."""
+    df = _compute_base_features(raw)
+    df = apply_merchant_risk_mapping(df, merchant_risk_mapping)
+    keep = (
+        ["TransactionID", "TransactionTimestamp", "TransactionTypeName", "MerchantID"]
+        + ALL_NUMERIC_FEATURES
         + CATEGORICAL_FEATURES
     )
     return df[keep].copy()

@@ -42,6 +42,7 @@ from ml.features import (  # noqa: E402
     CATEGORICAL_FEATURES,
     add_merchant_risk_rate,
     build_features,
+    compute_merchant_risk_mapping,
 )
 from ml.splits import assign_split  # noqa: E402
 
@@ -177,6 +178,14 @@ def main(force_extract: bool, dataset_source: str) -> None:
     print(f"Dataset source tag for this run: {dataset_source}")
     print("Split sizes:", split.value_counts().to_dict())
     print("Fraud rows per split:", feature_df.groupby(split)["IsFraud"].sum().to_dict())
+
+    risk_map_path = MODELS_DIR / f"merchant_risk_rate_{dataset_source}.json"
+    if not risk_map_path.exists():
+        MODELS_DIR.mkdir(parents=True, exist_ok=True)
+        risk_map = compute_merchant_risk_mapping(feature_df, split)
+        risk_map["dataset_source"] = dataset_source
+        with open(risk_map_path, "w") as f:
+            json.dump(risk_map, f, indent=2)
 
     full_results = run_experiment(ALL_NUMERIC_FEATURES, feature_df, split, label="full", dataset_source=dataset_source)
 

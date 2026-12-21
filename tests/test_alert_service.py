@@ -61,3 +61,15 @@ def test_update_rejects_invalid_status():
 def test_update_rejects_invalid_alert_id():
     with pytest.raises(ValueError):
         update_alert_review_status(-1, "OPEN")
+
+
+def test_invalid_alert_risk_status_filter():
+    with pytest.raises(ValueError):
+        get_alerts(risk_status="CRITICAL")
+
+
+def test_generate_alerts_rejects_invalid_limit():
+    from backend.alert_service import generate_alerts_for_flagged_transactions
+
+    with pytest.raises(ValueError):
+        generate_alerts_for_flagged_transactions(limit=0)

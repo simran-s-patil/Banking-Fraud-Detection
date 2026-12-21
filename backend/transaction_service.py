@@ -5,24 +5,49 @@ from backend.db_connection import get_connection
 
 
 def get_transaction_by_id(transaction_id):
-    """Retrieve one transaction using its ID."""
+    """Retrieve one transaction with channel, merchant, and ML scoring details."""
+
+    if (
+        not isinstance(transaction_id, int)
+        or isinstance(transaction_id, bool)
+        or transaction_id <= 0
+    ):
+        raise ValueError("transaction_id must be a positive integer.")
 
     query = """
         SELECT
-            TransactionID,
-            TransactionTimestamp,
-            Amount,
-            Status,
-            SenderAccountNumber,
-            ReceiverAccountNumber,
-            ReceiverUPIID,
-            TransactionTypeID,
-            MerchantID,
-            FraudScore,
-            FraudPrediction,
-            RiskStatus
-        FROM Transaction
-        WHERE TransactionID = %s
+            t.TransactionID,
+            t.TransactionTimestamp,
+            t.Amount,
+            t.Status,
+            t.SenderAccountNumber,
+            sa.CustomerID AS SenderCustomerID,
+            sat.TypeName AS SenderAccountType,
+            t.ReceiverAccountNumber,
+            t.ReceiverUPIID,
+            t.TransactionTypeID,
+            tt.TypeName AS TransactionTypeName,
+            t.MerchantID,
+            m.MerchantName,
+            m.Category AS MerchantCategory,
+            t.DeviceID,
+            t.IPAddress,
+            t.Location,
+            t.CardReferenceToken,
+            t.FraudScore,
+            t.FraudPrediction,
+            t.RiskStatus,
+            t.ModelVersion
+        FROM `Transaction` t
+        JOIN TransactionType tt
+            ON t.TransactionTypeID = tt.TransactionTypeID
+        JOIN Account sa
+            ON t.SenderAccountNumber = sa.AccountNumber
+        JOIN AccountType sat
+            ON sa.AccountTypeID = sat.AccountTypeID
+        LEFT JOIN Merchant m
+            ON t.MerchantID = m.MerchantID
+        WHERE t.TransactionID = %s
     """
 
     connection = get_connection()
@@ -39,35 +64,52 @@ def get_transaction_by_id(transaction_id):
         connection.close()
 
 
-def get_recent_transactions(limit=20):
-    """Retrieve the most recent transactions."""
+def get_recent_transactions(limit=20, offset=0):
+    """Retrieve the most recent transactions with channel and merchant metadata."""
 
     if not isinstance(limit, int) or isinstance(limit, bool) or limit < 1 or limit > 500:
         raise ValueError("Limit must be an integer between 1 and 500.")
 
+    if not isinstance(offset, int) or isinstance(offset, bool) or offset < 0:
+        raise ValueError("Offset must be a non-negative integer.")
+
     query = """
         SELECT
-            TransactionID,
-            TransactionTimestamp,
-            Amount,
-            Status,
-            SenderAccountNumber,
-            ReceiverAccountNumber,
-            TransactionTypeID,
-            MerchantID,
-            FraudScore,
-            FraudPrediction,
-            RiskStatus
-        FROM Transaction
-        ORDER BY TransactionTimestamp DESC, TransactionID DESC
+            t.TransactionID,
+            t.TransactionTimestamp,
+            t.Amount,
+            t.Status,
+            t.SenderAccountNumber,
+            t.ReceiverAccountNumber,
+            t.ReceiverUPIID,
+            t.TransactionTypeID,
+            tt.TypeName AS TransactionTypeName,
+            t.MerchantID,
+            m.MerchantName,
+            m.Category AS MerchantCategory,
+            t.FraudScore,
+            t.FraudPrediction,
+            t.RiskStatus,
+            t.ModelVersion
+        FROM `Transaction` t
+        JOIN TransactionType tt
+            ON t.TransactionTypeID = tt.TransactionTypeID
+        LEFT JOIN Merchant m
+            ON t.MerchantID = m.MerchantID
+        ORDER BY t.TransactionTimestamp DESC, t.TransactionID DESC
         LIMIT %s
     """
+
+    params = [limit]
+    if offset > 0:
+        query += " OFFSET %s"
+        params.append(offset)
 
     connection = get_connection()
 
     try:
         cursor = connection.cursor(dictionary=True)
-        cursor.execute(query, (limit,))
+        cursor.execute(query, tuple(params))
         transactions = cursor.fetchall()
         cursor.close()
 
@@ -163,26 +205,27 @@ def get_customer_transaction_history(transaction_ids):
                 f"Transaction IDs not found: {sorted(missing_ids)}"
             )
 
-        # Identify the sender customers and the earliest target time
-        # for each customer.
-        customer_start_times = {}
+        # Identify the sender customers and the latest target timestamp
+        # for each customer so intermediate prior transactions in multi-row
+        # batches are included while target rows themselves stay excluded.
+        customer_end_times = {}
 
         for row in raw_transactions:
             customer_id = row["SenderCustomerID"]
             timestamp = row["TransactionTimestamp"]
 
             if (
-                customer_id not in customer_start_times
-                or timestamp < customer_start_times[customer_id]
+                customer_id not in customer_end_times
+                or timestamp > customer_end_times[customer_id]
             ):
-                customer_start_times[customer_id] = timestamp
+                customer_end_times[customer_id] = timestamp
 
         # Retrieve every earlier transaction for those customers,
         # including transactions through their other accounts.
         history_conditions = []
         history_parameters = []
 
-        for customer_id, start_time in customer_start_times.items():
+        for customer_id, end_time in customer_end_times.items():
             history_conditions.append(
                 """
                 (
@@ -200,25 +243,25 @@ def get_customer_transaction_history(transaction_ids):
 
             # Tie-breaking by TransactionID preserves strict
             # chronological order for transactions at equal timestamps.
-            first_target_id = min(
+            last_target_id = max(
                 row["TransactionID"]
                 for row in raw_transactions
                 if row["SenderCustomerID"] == customer_id
-                and row["TransactionTimestamp"] == start_time
+                and row["TransactionTimestamp"] == end_time
             )
 
             history_parameters.extend(
-                [customer_id, start_time, start_time, first_target_id]
+                [customer_id, end_time, end_time, last_target_id]
             )
 
         history_query = (
             base_query
-            + " WHERE "
+            + f" WHERE t.TransactionID NOT IN ({placeholders}) AND ("
             + " OR ".join(history_conditions)
-            + " ORDER BY t.TransactionTimestamp, t.TransactionID"
+            + ") ORDER BY t.TransactionTimestamp, t.TransactionID"
         )
 
-        cursor.execute(history_query, tuple(history_parameters))
+        cursor.execute(history_query, tuple(transaction_ids) + tuple(history_parameters))
         history = cursor.fetchall()
 
         cursor.close()

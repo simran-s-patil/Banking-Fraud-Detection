@@ -79,3 +79,37 @@ def test_invalid_resolution_status_for_update():
 def test_empty_investigation_update():
     with pytest.raises(ValueError):
         update_investigation(1)
+
+
+def test_resolve_with_pending_outcome_rejected(monkeypatch):
+    from datetime import date
+    from unittest.mock import MagicMock
+    import backend.investigation_service as inv_service
+
+    conn = MagicMock()
+    cur = MagicMock()
+    conn.cursor.return_value = cur
+    cur.fetchone.return_value = (1, 5, date(2025, 11, 1), "PENDING", "OPEN")
+    monkeypatch.setattr(inv_service, "get_connection", lambda: conn)
+
+    with pytest.raises(ValueError, match="PENDING"):
+        inv_service.update_investigation(1, outcome="PENDING", resolution_status="RESOLVED")
+    conn.rollback.assert_called_once()
+
+
+def test_reopen_clears_resolution_date_and_resolve_syncs_alert(monkeypatch):
+    from datetime import date
+    from unittest.mock import MagicMock
+    import backend.investigation_service as inv_service
+
+    conn = MagicMock()
+    cur = MagicMock()
+    conn.cursor.return_value = cur
+    cur.fetchone.return_value = (1, 5, date(2025, 11, 1), "CONFIRMED_FRAUD", "RESOLVED")
+    monkeypatch.setattr(inv_service, "get_connection", lambda: conn)
+    monkeypatch.setattr(inv_service, "get_investigation_by_id", lambda iid: {"InvestigationID": iid, "ResolutionStatus": "IN_PROGRESS"})
+
+    inv_service.update_investigation(1, resolution_status="IN_PROGRESS")
+    executed_sql = " ".join(cur.execute.call_args_list[1][0][0].split())
+    assert "ResolutionDate = NULL" in executed_sql
+    conn.commit.assert_called_once()

@@ -1,8 +1,8 @@
+"""Fraud alert retrieval, generation, and status-update services."""
 
-"""Fraud alert retrieval services."""
+from decimal import Decimal, InvalidOperation
 
 from backend.db_connection import get_connection
-
 
 VALID_REVIEW_STATUSES = {
     "OPEN",
@@ -12,9 +12,11 @@ VALID_REVIEW_STATUSES = {
     "CLOSED",
 }
 
+VALID_ALERT_RISK_FILTERS = {"LOW", "MEDIUM", "HIGH"}
+
 
 def get_alert_by_id(alert_id):
-    """Retrieve one fraud alert by its ID."""
+    """Retrieve one fraud alert by its ID with transaction and investigation metadata."""
 
     if (
         not isinstance(alert_id, int)
@@ -35,10 +37,21 @@ def get_alert_by_id(alert_id):
             t.Amount,
             t.SenderAccountNumber,
             t.FraudScore,
-            t.FraudPrediction
+            t.FraudPrediction,
+            t.RiskStatus,
+            t.ModelVersion,
+            tt.TypeName AS TransactionTypeName,
+            m.MerchantName,
+            i.InvestigationID
         FROM Fraud_Alert a
         JOIN `Transaction` t
             ON a.TransactionID = t.TransactionID
+        JOIN TransactionType tt
+            ON t.TransactionTypeID = tt.TransactionTypeID
+        LEFT JOIN Merchant m
+            ON t.MerchantID = m.MerchantID
+        LEFT JOIN Investigation i
+            ON a.AlertID = i.AlertID
         WHERE a.AlertID = %s
     """
 
@@ -56,8 +69,35 @@ def get_alert_by_id(alert_id):
         connection.close()
 
 
-def get_alerts(review_status=None, limit=50):
-    """Retrieve fraud alerts, optionally filtered by review status."""
+def _build_alert_filters(review_status=None, risk_status=None):
+    if (
+        review_status is not None
+        and review_status not in VALID_REVIEW_STATUSES
+    ):
+        raise ValueError("Invalid alert review status.")
+
+    if (
+        risk_status is not None
+        and risk_status not in VALID_ALERT_RISK_FILTERS
+    ):
+        raise ValueError("Invalid risk_status filter for alerts.")
+
+    conditions = []
+    parameters = []
+
+    if review_status is not None:
+        conditions.append("a.ReviewStatus = %s")
+        parameters.append(review_status)
+
+    if risk_status is not None:
+        conditions.append("t.RiskStatus = %s")
+        parameters.append(risk_status)
+
+    return conditions, parameters
+
+
+def get_alerts(review_status=None, risk_status=None, limit=50, offset=0):
+    """Retrieve fraud alerts, optionally filtered by review status and risk level."""
 
     if (
         not isinstance(limit, int)
@@ -66,11 +106,13 @@ def get_alerts(review_status=None, limit=50):
     ):
         raise ValueError("limit must be an integer between 1 and 500.")
 
-    if (
-        review_status is not None
-        and review_status not in VALID_REVIEW_STATUSES
-    ):
-        raise ValueError("Invalid alert review status.")
+    if not isinstance(offset, int) or isinstance(offset, bool) or offset < 0:
+        raise ValueError("offset must be a non-negative integer.")
+
+    conditions, parameters = _build_alert_filters(
+        review_status=review_status,
+        risk_status=risk_status,
+    )
 
     query = """
         SELECT
@@ -84,24 +126,32 @@ def get_alerts(review_status=None, limit=50):
             t.Amount,
             t.SenderAccountNumber,
             t.FraudScore,
-            t.FraudPrediction
+            t.FraudPrediction,
+            t.RiskStatus,
+            t.ModelVersion,
+            tt.TypeName AS TransactionTypeName,
+            m.MerchantName,
+            i.InvestigationID
         FROM Fraud_Alert a
         JOIN `Transaction` t
             ON a.TransactionID = t.TransactionID
+        JOIN TransactionType tt
+            ON t.TransactionTypeID = tt.TransactionTypeID
+        LEFT JOIN Merchant m
+            ON t.MerchantID = m.MerchantID
+        LEFT JOIN Investigation i
+            ON a.AlertID = i.AlertID
     """
 
-    parameters = []
-
-    if review_status is not None:
-        query += " WHERE a.ReviewStatus = %s"
-        parameters.append(review_status)
+    if conditions:
+        query += " WHERE " + " AND ".join(conditions)
 
     query += """
         ORDER BY a.AlertDate DESC, a.AlertID DESC
-        LIMIT %s
+        LIMIT %s OFFSET %s
     """
 
-    parameters.append(limit)
+    parameters.extend([limit, offset])
 
     connection = get_connection()
 
@@ -116,7 +166,32 @@ def get_alerts(review_status=None, limit=50):
     finally:
         connection.close()
 
-from decimal import Decimal, InvalidOperation
+
+def count_alerts(review_status=None, risk_status=None) -> int:
+    """Count total fraud alerts matching the supplied filters."""
+    conditions, parameters = _build_alert_filters(
+        review_status=review_status,
+        risk_status=risk_status,
+    )
+
+    query = """
+        SELECT COUNT(*) AS total
+        FROM Fraud_Alert a
+        JOIN `Transaction` t
+            ON a.TransactionID = t.TransactionID
+    """
+    if conditions:
+        query += " WHERE " + " AND ".join(conditions)
+
+    connection = get_connection()
+    try:
+        cursor = connection.cursor(dictionary=True)
+        cursor.execute(query, tuple(parameters))
+        row = cursor.fetchone()
+        cursor.close()
+        return int(row["total"]) if row else 0
+    finally:
+        connection.close()
 
 
 def create_alert(transaction_id, risk_score, alert_reason):
@@ -213,6 +288,74 @@ def create_alert(transaction_id, risk_score, alert_reason):
     finally:
         cursor.close()
         connection.close()
+
+
+def generate_alerts_for_flagged_transactions(limit: int = 200) -> dict:
+    """Idempotently generate Fraud_Alert records for scored high-risk/fraudulent transactions."""
+    if not isinstance(limit, int) or isinstance(limit, bool) or not 1 <= limit <= 500:
+        raise ValueError("limit must be an integer between 1 and 500.")
+
+    connection = get_connection()
+    cursor = None
+    created_ids = []
+
+    try:
+        cursor = connection.cursor(dictionary=True)
+        cursor.execute(
+            """
+            SELECT
+                t.TransactionID,
+                t.FraudScore,
+                t.FraudPrediction,
+                t.RiskStatus,
+                t.ModelVersion
+            FROM `Transaction` t
+            LEFT JOIN Fraud_Alert a
+                ON a.TransactionID = t.TransactionID
+            WHERE a.AlertID IS NULL
+              AND (t.FraudPrediction = 'FRAUDULENT' OR t.RiskStatus = 'HIGH')
+              AND t.FraudScore IS NOT NULL
+            ORDER BY t.FraudScore DESC, t.TransactionID ASC
+            LIMIT %s
+            """,
+            (limit,),
+        )
+        candidates = cursor.fetchall()
+
+        for row in candidates:
+            model_tag = row["ModelVersion"] or "ML_scorer"
+            reason = (
+                f"Flagged {row['FraudPrediction']} ({row['RiskStatus']} risk, "
+                f"score={row['FraudScore']}, model={model_tag})"
+            )[:255]
+            cursor.execute(
+                """
+                INSERT INTO Fraud_Alert (TransactionID, RiskScoreAtAlert, AlertReason)
+                SELECT %s, %s, %s
+                FROM DUAL
+                WHERE NOT EXISTS (
+                    SELECT 1 FROM Fraud_Alert WHERE TransactionID = %s
+                )
+                """,
+                (row["TransactionID"], row["FraudScore"], reason, row["TransactionID"]),
+            )
+            if cursor.rowcount == 1 and cursor.lastrowid:
+                created_ids.append(cursor.lastrowid)
+
+        connection.commit()
+        return {
+            "candidate_count": len(candidates),
+            "alerts_created": len(created_ids),
+            "alert_ids": created_ids,
+        }
+    except Exception:
+        connection.rollback()
+        raise
+    finally:
+        if cursor is not None:
+            cursor.close()
+        connection.close()
+
 
 def update_alert_review_status(alert_id, new_status):
     """Update the review status of an existing fraud alert."""
