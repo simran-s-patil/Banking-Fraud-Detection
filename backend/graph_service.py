@@ -698,12 +698,81 @@ def get_suspicious_patterns(
     return {"patterns": paged, "count": len(paged), "total": len(patterns), "limit": limit, "offset": offset}
 
 
-def get_transaction_graph_context(transaction_id: int, window_days: Optional[int] = None) -> Optional[dict]:
-    """Compute strictly prior-only graph risk indicators & explanations for one transaction.
+def _evaluate_transaction_graph_rules(
+    s_out_deg: int,
+    r_in_deg: int,
+    is_reciprocal: bool,
+    pair_count: int,
+    is_new_target_active_sender: bool,
+) -> dict:
+    """Evaluate strictly prior transaction graph rules and expose rule-level breakdown."""
+    rule_specs = [
+        (
+            "G_HIGH_FAN_OUT",
+            f"Sender already has high prior fan-out ({s_out_deg} distinct receivers)",
+            0.30,
+            s_out_deg >= FAN_OUT_DEGREE_THRESHOLD,
+        ),
+        (
+            "G_HIGH_FAN_IN",
+            f"Receiver has high prior fan-in ({r_in_deg} distinct senders)",
+            0.30,
+            r_in_deg >= FAN_IN_DEGREE_THRESHOLD,
+        ),
+        (
+            "G_RECIPROCAL_EDGE",
+            "Reciprocal transfer edge exists (receiver previously sent funds to sender)",
+            0.20,
+            is_reciprocal,
+        ),
+        (
+            "G_REPEATED_PAIR",
+            f"Repeated transfer pair ({pair_count} prior transfers on this link)",
+            0.15,
+            pair_count >= 4,
+        ),
+        (
+            "G_NEW_COUNTERPARTY_ACTIVE",
+            "New counterparty for an active sender account",
+            0.10,
+            is_new_target_active_sender,
+        ),
+    ]
 
-    Leak-free by design: builds the graph strictly from transactions BEFORE
-    (TransactionTimestamp, TransactionID) of the target transaction.
-    """
+    reasons = []
+    raw_score = 0.0
+    fired_rules = []
+    for rule_id, reason_text, weight, fired in rule_specs:
+        if fired:
+            reasons.append(reason_text)
+            raw_score += weight
+            fired_rules.append({
+                "rule_id": rule_id,
+                "label": reason_text,
+                "weight": weight,
+            })
+
+    clamped = raw_score > 1.0
+    scale = (1.0 / raw_score) if clamped else 1.0
+    for rule in fired_rules:
+        rule["effective_weight"] = round(rule["weight"] * scale, 6)
+
+    if not reasons:
+        reasons.append("Prior graph neighborhood shows normal transfer topology.")
+
+    return {
+        "graph_risk_score": round(min(1.0, raw_score), 4),
+        "raw_score": round(raw_score, 6),
+        "clamped": clamped,
+        "rules": fired_rules,
+        "reasons": reasons,
+    }
+
+
+def _compute_transaction_graph_context_full(
+    transaction_id: int, window_days: Optional[int] = None
+) -> Optional[dict]:
+    """Compute strictly prior-only graph risk indicators, rule breakdown, and explanations."""
     if not isinstance(transaction_id, int) or isinstance(transaction_id, bool) or transaction_id <= 0:
         raise ValueError("transaction_id must be a positive integer.")
 
@@ -764,28 +833,15 @@ def get_transaction_graph_context(transaction_id: int, window_days: Optional[int
     r_in_deg = graph.in_degree(target_id) if (target_id and target_id in graph) else 0
     pair_count = graph[sender_id][target_id]["tx_count"] if (target_id and graph.has_edge(sender_id, target_id)) else 0
     is_reciprocal = bool(target_id and graph.has_edge(target_id, sender_id))
+    is_new_target_active_sender = bool(target_id and target_id not in graph and s_out_deg >= 5)
 
-    reasons = []
-    risk_points = 0.0
-
-    if s_out_deg >= FAN_OUT_DEGREE_THRESHOLD:
-        reasons.append(f"Sender already has high prior fan-out ({s_out_deg} distinct receivers)")
-        risk_points += 0.30
-    if r_in_deg >= FAN_IN_DEGREE_THRESHOLD:
-        reasons.append(f"Receiver has high prior fan-in ({r_in_deg} distinct senders)")
-        risk_points += 0.30
-    if is_reciprocal:
-        reasons.append("Reciprocal transfer edge exists (receiver previously sent funds to sender)")
-        risk_points += 0.20
-    if pair_count >= 4:
-        reasons.append(f"Repeated transfer pair ({pair_count} prior transfers on this link)")
-        risk_points += 0.15
-    if target_id and target_id not in graph and s_out_deg >= 5:
-        reasons.append("New counterparty for an active sender account")
-        risk_points += 0.10
-
-    if not reasons:
-        reasons.append("Prior graph neighborhood shows normal transfer topology.")
+    rule_eval = _evaluate_transaction_graph_rules(
+        s_out_deg=s_out_deg,
+        r_in_deg=r_in_deg,
+        is_reciprocal=is_reciprocal,
+        pair_count=pair_count,
+        is_new_target_active_sender=is_new_target_active_sender,
+    )
 
     return {
         "transaction_id": transaction_id,
@@ -802,6 +858,35 @@ def get_transaction_graph_context(transaction_id: int, window_days: Optional[int
         "receiver_in_degree": r_in_deg,
         "prior_pair_tx_count": pair_count,
         "is_reciprocal_edge": is_reciprocal,
-        "graph_risk_score": round(min(1.0, risk_points), 4),
-        "reasons": reasons,
+        "graph_risk_score": rule_eval["graph_risk_score"],
+        "reasons": rule_eval["reasons"],
+        "_breakdown": {
+            "raw_score": rule_eval["raw_score"],
+            "clamped": rule_eval["clamped"],
+            "graph_risk_score": rule_eval["graph_risk_score"],
+            "rules": rule_eval["rules"],
+        },
     }
+
+
+def get_transaction_graph_breakdown(
+    transaction_id: int, window_days: Optional[int] = None
+) -> Optional[dict]:
+    """Return graph risk score with fired rules and proportional clamping metadata."""
+    full = _compute_transaction_graph_context_full(transaction_id, window_days=window_days)
+    if full is None:
+        return None
+    return full["_breakdown"]
+
+
+def get_transaction_graph_context(transaction_id: int, window_days: Optional[int] = None) -> Optional[dict]:
+    """Compute strictly prior-only graph risk indicators & explanations for one transaction.
+
+    Leak-free by design: builds the graph strictly from transactions BEFORE
+    (TransactionTimestamp, TransactionID) of the target transaction.
+    """
+    full = _compute_transaction_graph_context_full(transaction_id, window_days=window_days)
+    if full is None:
+        return None
+    full.pop("_breakdown", None)
+    return full

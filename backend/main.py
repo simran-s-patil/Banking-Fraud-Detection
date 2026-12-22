@@ -26,6 +26,7 @@ from backend.db_connection import get_connection, test_connection
 from backend import (
     alert_service,
     customer_service,
+    explainability_service,
     graph_service,
     hybrid_risk_service,
     investigation_service,
@@ -839,3 +840,56 @@ def hybrid_transaction_assessment_endpoint(
         raise _handle_service_value_error(exc) from exc
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"Failed to compute hybrid risk assessment: {exc}") from exc
+
+
+@app.get("/api/v1/explainability/transactions/{transaction_id}")
+def explain_transaction_endpoint(
+    transaction_id: int,
+    current_user: dict = Depends(get_current_user),
+):
+    """Return SHAP explanation and hybrid score ledger for a single transaction."""
+    if transaction_id <= 0:
+        raise HTTPException(status_code=400, detail="transaction_id must be a positive integer.")
+    try:
+        result = explainability_service.explain_transaction(transaction_id)
+        if result is None:
+            raise HTTPException(status_code=404, detail=f"Transaction {transaction_id} not found.")
+        return result
+    except HTTPException:
+        raise
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except explainability_service.ExplainerUnavailableError:
+        raise HTTPException(
+            status_code=503,
+            detail="Explainability model or explainer is unavailable.",
+        )
+    except explainability_service.ExplainerVerificationError:
+        raise HTTPException(
+            status_code=500,
+            detail="Explanation verification failed.",
+        )
+    except Exception:
+        raise HTTPException(
+            status_code=500,
+            detail="Failed to generate transaction explanation.",
+        )
+
+
+@app.get("/api/v1/explainability/global")
+def global_explainability_endpoint(
+    current_user: dict = Depends(get_current_user),
+):
+    """Return precomputed global mean absolute SHAP feature importance."""
+    try:
+        return explainability_service.get_global_explainability()
+    except explainability_service.ExplainerUnavailableError:
+        raise HTTPException(
+            status_code=503,
+            detail="Global explainability artifact is unavailable.",
+        )
+    except Exception:
+        raise HTTPException(
+            status_code=500,
+            detail="Failed to load global explainability.",
+        )

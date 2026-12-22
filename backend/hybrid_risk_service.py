@@ -19,16 +19,8 @@ DEFAULT_HYBRID_WEIGHTS = {
 }
 
 
-def _compute_behavioural_indicators(txn_id: int) -> dict:
-    """Compute strictly prior behavioural anomaly indicators without ground-truth labels."""
-    ctx = transaction_service.get_customer_transaction_history([txn_id])
-    combined = ctx["history"] + ctx["raw_transactions"]
-    raw_df = pd.DataFrame(combined)
-    # Build label-free base features using neutral mapping (behavioural only)
-    neutral_map = {"global_rate": 0.03, "merchant_rates": {}}
-    feats = build_inference_features(raw_df, neutral_map)
-    row = feats[feats["TransactionID"] == txn_id].iloc[0]
-
+def _evaluate_behavioural_rules(row: pd.Series) -> dict:
+    """Evaluate strictly prior behavioural anomaly rules and expose rule-level breakdown."""
     amount_z = float(row["amount_zscore_sender"])
     vel_10m = int(row["sender_txn_count_10m"])
     vel_60m = int(row["sender_txn_count_60m"])
@@ -38,33 +30,72 @@ def _compute_behavioural_indicators(txn_id: int) -> dict:
     dev_changed = bool(int(row["device_changed_for_account"]))
     loc_changed = bool(int(row["location_changed_for_account"]))
 
-    reasons = []
-    score = 0.0
+    rule_specs = [
+        (
+            "B_VELOCITY",
+            f"Elevated outgoing velocity ({vel_10m} in 10m, {vel_60m} in 60m)",
+            0.30,
+            vel_60m >= 3 or vel_10m >= 2,
+        ),
+        (
+            "B_AMOUNT_Z",
+            f"Transfer amount deviates +{amount_z:.1f}σ from sender's prior mean",
+            0.25,
+            amount_z >= 2.5,
+        ),
+        (
+            "B_FANOUT_60M",
+            f"Rapid fan-out to {fanout_60m} distinct receivers within 60 minutes",
+            0.20,
+            fanout_60m >= 2,
+        ),
+        (
+            "B_NEW_RECV_AMOUNT",
+            "New receiver combined with above-baseline transfer amount",
+            0.15,
+            is_new_recv and amount_z >= 1.5,
+        ),
+        (
+            "B_DEVICE_LOC_CHANGE",
+            "Device or geolocation differs from account's prior CNP baseline",
+            0.20,
+            dev_changed or loc_changed,
+        ),
+        (
+            "B_NIGHT_WINDOW",
+            "Transaction occurred during nocturnal window (00:00–05:59)",
+            0.10,
+            is_night,
+        ),
+    ]
 
-    if vel_60m >= 3 or vel_10m >= 2:
-        reasons.append(f"Elevated outgoing velocity ({vel_10m} in 10m, {vel_60m} in 60m)")
-        score += 0.30
-    if amount_z >= 2.5:
-        reasons.append(f"Transfer amount deviates +{amount_z:.1f}σ from sender's prior mean")
-        score += 0.25
-    if fanout_60m >= 2:
-        reasons.append(f"Rapid fan-out to {fanout_60m} distinct receivers within 60 minutes")
-        score += 0.20
-    if is_new_recv and amount_z >= 1.5:
-        reasons.append("New receiver combined with above-baseline transfer amount")
-        score += 0.15
-    if dev_changed or loc_changed:
-        reasons.append("Device or geolocation differs from account's prior CNP baseline")
-        score += 0.20
-    if is_night:
-        reasons.append("Transaction occurred during nocturnal window (00:00–05:59)")
-        score += 0.10
+    reasons = []
+    raw_score = 0.0
+    fired_rules = []
+    for rule_id, reason_text, weight, fired in rule_specs:
+        if fired:
+            reasons.append(reason_text)
+            raw_score += weight
+            fired_rules.append({
+                "rule_id": rule_id,
+                "label": reason_text,
+                "weight": weight,
+                "overlaps_model_input": True,
+            })
+
+    clamped = raw_score > 1.0
+    scale = (1.0 / raw_score) if clamped else 1.0
+    for rule in fired_rules:
+        rule["effective_weight"] = round(rule["weight"] * scale, 6)
 
     if not reasons:
         reasons.append("Behavioural velocity, amount, and device profile match historical baseline.")
 
     return {
-        "behavioural_risk_score": round(min(1.0, score), 4),
+        "behavioural_risk_score": round(min(1.0, raw_score), 4),
+        "raw_score": round(raw_score, 6),
+        "clamped": clamped,
+        "rules": fired_rules,
         "amount_zscore_sender": round(amount_z, 3),
         "sender_txn_count_10m": vel_10m,
         "sender_txn_count_60m": vel_60m,
@@ -74,6 +105,35 @@ def _compute_behavioural_indicators(txn_id: int) -> dict:
         "device_changed": dev_changed,
         "location_changed": loc_changed,
         "reasons": reasons,
+    }
+
+
+def compute_behavioural_breakdown(txn_id: int) -> dict:
+    """Compute strictly prior behavioural rules with per-rule weights and clamping metadata."""
+    ctx = transaction_service.get_customer_transaction_history([txn_id])
+    combined = ctx["history"] + ctx["raw_transactions"]
+    raw_df = pd.DataFrame(combined)
+    # Build label-free base features using neutral mapping (behavioural only)
+    neutral_map = {"global_rate": 0.03, "merchant_rates": {}}
+    feats = build_inference_features(raw_df, neutral_map)
+    row = feats[feats["TransactionID"] == txn_id].iloc[0]
+    return _evaluate_behavioural_rules(row)
+
+
+def _compute_behavioural_indicators(txn_id: int) -> dict:
+    """Compute strictly prior behavioural anomaly indicators without ground-truth labels."""
+    full = compute_behavioural_breakdown(txn_id)
+    return {
+        "behavioural_risk_score": full["behavioural_risk_score"],
+        "amount_zscore_sender": full["amount_zscore_sender"],
+        "sender_txn_count_10m": full["sender_txn_count_10m"],
+        "sender_txn_count_60m": full["sender_txn_count_60m"],
+        "sender_fanout_60m": full["sender_fanout_60m"],
+        "is_night": full["is_night"],
+        "is_new_receiver": full["is_new_receiver"],
+        "device_changed": full["device_changed"],
+        "location_changed": full["location_changed"],
+        "reasons": full["reasons"],
     }
 
 

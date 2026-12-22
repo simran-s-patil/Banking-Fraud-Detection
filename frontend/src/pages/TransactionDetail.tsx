@@ -17,6 +17,7 @@ import {
   type ScoringModelInfo,
 } from '../api/scoring'
 import type { Transaction, TransactionHistoryItem } from '../types/api'
+import TransactionExplainability from '../components/explainability/TransactionExplainability'
 
 export default function TransactionDetail() {
   const { id } = useParams<{ id: string }>()
@@ -334,6 +335,11 @@ export default function TransactionDetail() {
               </CardBody>
             </Card>
           )}
+
+          <TransactionExplainability
+            transactionId={txn.TransactionID}
+            refreshKey={`${txn.RiskStatus}:${txn.FraudScore ?? 'none'}:${txn.ModelVersion ?? 'none'}`}
+          />
 
           <Card>
             <CardHeader
