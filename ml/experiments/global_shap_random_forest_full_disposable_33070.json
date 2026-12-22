@@ -1,0 +1,135 @@
+{
+  "model_key": "random_forest_full_disposable_33070",
+  "model_version": "random_forest_full_disposable_33070",
+  "split": "val",
+  "seed": 42,
+  "sample_size": 500,
+  "date_range": {
+    "start": "2025-09-01T10:31:03",
+    "end": "2025-10-31T21:42:31"
+  },
+  "max_additivity_error": 4.2887915441269797e-13,
+  "generated_at_utc": "2026-12-21T08:41:35.127364+00:00",
+  "features": [
+    {
+      "feature": "amount",
+      "mean_abs_shap": 0.05427609147301811
+    },
+    {
+      "feature": "amount_log",
+      "mean_abs_shap": 0.05270674083793894
+    },
+    {
+      "feature": "sender_amount_sum_60m",
+      "mean_abs_shap": 0.04841813194401739
+    },
+    {
+      "feature": "sender_txn_count_60m",
+      "mean_abs_shap": 0.042009386485384104
+    },
+    {
+      "feature": "sender_txn_count_1440m",
+      "mean_abs_shap": 0.03843221979112064
+    },
+    {
+      "feature": "hour_of_day",
+      "mean_abs_shap": 0.03470306808309202
+    },
+    {
+      "feature": "amount_zscore_sender",
+      "mean_abs_shap": 0.03329470253899509
+    },
+    {
+      "feature": "sender_account_age_days",
+      "mean_abs_shap": 0.028294753804108782
+    },
+    {
+      "feature": "sender_txn_count_10m",
+      "mean_abs_shap": 0.024545132476676
+    },
+    {
+      "feature": "merchant_risk_rate",
+      "mean_abs_shap": 0.02089457551784491
+    },
+    {
+      "feature": "is_night",
+      "mean_abs_shap": 0.020852729586492872
+    },
+    {
+      "feature": "is_new_merchant_for_customer",
+      "mean_abs_shap": 0.017449471846441134
+    },
+    {
+      "feature": "merchant_category",
+      "mean_abs_shap": 0.016370214034000213
+    },
+    {
+      "feature": "day_of_week",
+      "mean_abs_shap": 0.014394380401438612
+    },
+    {
+      "feature": "sender_fanout_60m",
+      "mean_abs_shap": 0.010325982520748822
+    },
+    {
+      "feature": "has_device_id",
+      "mean_abs_shap": 0.010002319906354794
+    },
+    {
+      "feature": "sender_account_type",
+      "mean_abs_shap": 0.008414385216894596
+    },
+    {
+      "feature": "receiver_shape",
+      "mean_abs_shap": 0.008203290297817868
+    },
+    {
+      "feature": "sender_fanout_1440m",
+      "mean_abs_shap": 0.007294307658331444
+    },
+    {
+      "feature": "location_changed_for_account",
+      "mean_abs_shap": 0.0065586104313522025
+    },
+    {
+      "feature": "is_merchant_missing",
+      "mean_abs_shap": 0.006361797041730606
+    },
+    {
+      "feature": "has_ip_address",
+      "mean_abs_shap": 0.005572266106542636
+    },
+    {
+      "feature": "is_new_receiver",
+      "mean_abs_shap": 0.005232507024498669
+    },
+    {
+      "feature": "device_changed_for_account",
+      "mean_abs_shap": 0.004915119528987307
+    },
+    {
+      "feature": "is_high_risk_category",
+      "mean_abs_shap": 0.004242892274633544
+    },
+    {
+      "feature": "has_card_token",
+      "mean_abs_shap": 0.0035829398462778844
+    },
+    {
+      "feature": "has_device_history",
+      "mean_abs_shap": 0.0027588181694923404
+    },
+    {
+      "feature": "is_festival_day",
+      "mean_abs_shap": 0.0023995424668194917
+    },
+    {
+      "feature": "has_location",
+      "mean_abs_shap": 0.002363638302960376
+    },
+    {
+      "feature": "has_sender_history",
+      "mean_abs_shap": 0.0007468864867481455
+    }
+  ]
+}

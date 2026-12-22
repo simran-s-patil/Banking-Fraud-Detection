@@ -45,11 +45,11 @@ Last Updated: 2026-11-23
 
 ## Roadmap Overview
 
-- [x] **Phase 1: Database Foundation** (Code complete; passes 92/92 tests on disposable DB; **User DB verification pending**)
-- [x] **Phase 2: Synthetic Data Generation and Population** (Code complete; passes 74/74 offline tests and 55/55 SQL tests on disposable DB; **Real DB population pending**)
-- [x] **Phase 3: Fraud Detection ML Pipeline** (Implemented and run end-to-end against the disposable instance's data, 2026-11-23; RF beats LR baseline; **trained on disposable-instance data only, not the user's real database**)
-- [ ] **Phase 4: Backend and DBMS Integration** (Not started)
-- [ ] **Phase 5: Application and Final Validation** (Not started)
+- [x] **Phase 1: Database Foundation** (Code complete; passes 92/92 tests on disposable DB; live MySQL `banking_fraud_detection` active with 8 core tables + auth & `ModelVersion` migrations)
+- [x] **Phase 2: Synthetic Data Generation and Population** (Code complete; 500 customers, 800 accounts, 60 merchants, 20,000 transactions verified in live MySQL)
+- [x] **Phase 3: Fraud Detection ML Pipeline** (Implemented and run end-to-end; `merchant_risk_rate_disposable_33070.json` training-split artifact added and verified at `0.0` parity diff against `ml/features.py`)
+- [x] **Phase 4: Backend and DBMS Integration** (FastAPI API, Argon2id + HttpOnly session + CSRF auth, ML batch/single scoring write-back, idempotent fraud alert generation, investigation workflow, and overview analytics endpoints implemented and verified against live MySQL)
+- [/] **Phase 5: Application and Final Validation** (React/TypeScript frontend build & API wiring active; Stitch visual design restoration awaiting user approval of the Visual Discrepancy Report)
 
 ---
 
