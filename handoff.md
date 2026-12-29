@@ -5,6 +5,19 @@ stale entries instead of appending history. Long-term status lives in
 `docs/PHASE_TRACKER.md`.
 
 ## Now
+- 2026-12-29: integration/sentinel-fraud-response developer preparation complete
+  at commit e67f65af0049f984cf7cf3857c6c74fa04bcda7a.
+- Permanent integration environment: .venv-integration (Python 3.12.10).
+- Offline: 311 backend tests pass with 1 live MySQL test deselected; 7 frontend
+  fixture tests pass; TypeScript, production, preview and rehearsal builds pass.
+- Four saved ML pipelines load in the permanent environment. pip check is clean.
+- ESLint: 6 existing warnings, 0 errors.
+- Windows OpenSSH 9.5p2 and Tailscale 1.106.6 are available.
+- Added definitive documents:
+  SENTINEL_DATABASE_OWNER_HANDOFF.md,
+  SENTINEL_WINDOWS_TESTING_GUIDE.md,
+  SENTINEL_FINAL_ACCEPTANCE_CHECKLIST.md.
+- NO-GO for live MySQL, SSH, migration, fixture, API or integration testing.
 - Phase 3 (ML pipeline) IMPLEMENTED and run end-to-end, 2026-11-23, against the
   disposable instance's data (`127.0.0.1:33070`) — never the user's real DB (port 3306).
   Logistic Regression + Random Forest trained, threshold-tuned, evaluated, ablated
