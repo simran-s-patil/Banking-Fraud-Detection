@@ -2,12 +2,7 @@
 
 **Audience:** The Mac MySQL database owner.
 
-**Status:** Developer preparation complete. **NO-GO for live execution until this
-owner-authorized isolated rehearsal starts.** No SSH, database connection,
-migration, account, privilege, fixture or application write has been attempted.
-
-All data must be synthetic. Do not use the original application database or port
-3306. Run only on the approved isolated loopback instance.
+Use [the prototype quickstart](SENTINEL_PROTOTYPE_QUICKSTART.md) for the complete operator sequence. This reference covers the isolated synthetic clone only. The 10-table baseline is clean. No migration attempt or failure has been reported. Require owner supervision, a restore-tested backup and a separate emergency session. Keep the original service out of scope.
 
 ## A. Obtain the integrated project
 
@@ -15,7 +10,7 @@ Repository: `https://github.com/simran-s-patil/Banking-Fraud-Detection`
 
 Branch: `integration/sentinel-fraud-response`
 
-Reviewed commit: `e67f65af0049f984cf7cf3857c6c74fa04bcda7a`
+Obtain the full approved implementation commit ID from the developer. Require an exact match.
 
 Use a separate checkout:
 
@@ -23,7 +18,8 @@ Use a separate checkout:
 git clone https://github.com/simran-s-patil/Banking-Fraud-Detection sentinel-integration
 cd sentinel-integration
 git switch integration/sentinel-fraud-response
-git checkout e67f65af0049f984cf7cf3857c6c74fa04bcda7a
+printf 'Approved full commit: '; read -r approved
+test "$(git rev-parse HEAD)" = "$approved" || exit 1
 git --no-pager status --short --branch
 git rev-parse HEAD
 ```
@@ -50,18 +46,16 @@ The output must end with the reviewed commit. Required files:
 Verify all copied files:
 
 ```sh
-cd rehearsal
-shasum -a 256 -c SHA256SUMS
-cd ../database/migrations
-shasum -a 256 -c 005_SHA256SUMS
+(cd rehearsal && shasum -a 256 -c SHA256SUMS) &&
+(cd database/migrations && shasum -a 256 -c 005_SHA256SUMS)
 ```
 
 ## B. Restart and verify the isolated instance
 
-Restart only the previously verified disposable MySQL instance using the owner's
+If stopped, restart only the previously verified disposable MySQL instance using the owner's
 recorded launch mechanism. It must be:
 
-- MySQL 8.x, tested baseline version 26.10.0 by this implementation
+- Exact server VERSION() of 26.10.0
 - listening only on `127.0.0.1`
 - port `33070`
 - database `banking_fraud_response_test`
@@ -92,23 +86,14 @@ the separately approved clone. Do not use port 3306.
 
 ## C. Prepare the Mac Python environment
 
-The implementation expects Python 3.12. It may use the lock pins for Windows,
-but verify package availability instead of assuming every lock line is suitable
-for macOS.
+Use Python 3.12 on the Mac from the repository root.
 
 ```sh
-python3.12 --version
 python3.12 -m venv .venv-sentinel-owner
 source .venv-sentinel-owner/bin/activate
-python -m pip install --upgrade pip
 python -m pip install mysql-connector-python==26.10.0
-python -m pip install -r rehearsal/requirements-windows-py312.lock
 python -m pip check
-python -m pytest -q --disable-warnings --tb=no \
-  --deselect tests/test_stage_a_migration_and_password.py::test_disposable_33070_migration_objects_and_audit_triggers
 ```
-
-Do not use the Windows virtual environment from the Windows checkout.
 
 ## D. Create database accounts
 
@@ -122,12 +107,12 @@ Copy-ready key statements follow.
 Temporary installer:
 
 ```sql
-CREATE USER IF NOT EXISTS 'fr_objects'@'127.0.0.1'
-  IDENTIFIED BY '<unique temporary password>' ACCOUNT UNLOCK;
+CREATE USER 'fr_objects'@'127.0.0.1'
+  IDENTIFIED BY RANDOM PASSWORD ACCOUNT LOCK;
 
 GRANT CREATE, ALTER, REFERENCES, INDEX, CREATE VIEW, SHOW VIEW,
       CREATE ROUTINE, ALTER ROUTINE, EXECUTE, TRIGGER, INSERT, SELECT
-  ON `banking_fraud_response_test`.* TO 'fr_objects'@'127.0.0.1';
+  ON `banking\_fraud\_response\_test`.* TO 'fr_objects'@'127.0.0.1';
 GRANT UPDATE (role) ON banking_fraud_response_test.users
   TO 'fr_objects'@'127.0.0.1';
 ```
@@ -136,13 +121,14 @@ Verify:
 
 ```sql
 SHOW GRANTS FOR 'fr_objects'@'127.0.0.1';
+ALTER USER 'fr_objects'@'127.0.0.1' ACCOUNT UNLOCK;
 ```
 
 Runtime, fixture and probe accounts are created separately from the exact
 owner checklist in `rehearsal/OWNER.md`. Do not grant extra privileges to make
 a test pass.
 
-- `fr_test_runtime`: locked until verify/API/test windows; read/execute scope.
+- `fr_test_runtime`: locked until verify/API/test windows; limited session and response writes, reads and procedure execution.
 - `fr_fixture`: unlocked only for `fixtures`; provisioning scope only.
 - `fr_probe`: unlocked only for `tests`; negative-control mutation scope only.
 - `fr_objects`: unlocked only for migrations 003/004/005; lock immediately
@@ -162,11 +148,7 @@ SHOW TRIGGERS FROM banking_fraud_response_test;
 SHOW PROCEDURE STATUS WHERE Db='banking_fraud_response_test';
 ```
 
-Do not weaken global server settings solely to pass the migration. If binary
-logging blocks trigger or routine creation, stop and resolve the
-`log_bin_trust_function_creators` policy with the owner through an approved
-owner-controlled privileged installation. The Windows workflow cannot change
-this policy or execute DDL.
+Require logging on, trust off and no replication, unrelated clients or sync. Keep the verified emergency session in Part A of the quickstart open. Only the Mac owner may authorize the two temporary global trust windows using TRUST-003 and TRUST-005. The runner restores trust after each trigger block. Require the restoration message and independently confirm log_bin=1 and trust=0 before proceeding. Never enable trust before starting the runner.
 
 ## F. Apply migration 003
 
@@ -180,13 +162,14 @@ export FR_DATABASE='banking_fraud_response_test'
 export FR_PORT='33070'
 export FR_CLONE_UUID='<approved lowercase UUID>'
 export FR_CLONE_DIR='<exact approved data directory>'
+export FR_OWNER_ACCOUNT='<exact owner CURRENT_USER() including local host>'
 export FR_SCOPE='003'
 ```
 
 Run:
 
 ```sh
-python3 -m rehearsal.migrate 003
+python -m rehearsal.migrate 003 --temporary-trigger-trust
 ```
 
 The runner requests `APPROVE-003-<approved UUID>` interactively and then prompts
@@ -228,14 +211,10 @@ baseline remains synthetic.
 This checkpoint is mandatory and cannot be replaced by the earlier 10-table
 baseline.
 
-Create a full logical backup and digest using owner-approved tools:
+Run the quickstart checkpoint helper in the same Mac shell.
 
 ```sh
-mysqldump --host=127.0.0.1 --port=33070 \
-  --routines --triggers --events \
-  --single-transaction --set-gtid-purged=OFF \
-  banking_fraud_response_test > sentinel-post004.sql
-shasum -a 256 sentinel-post004.sql
+checkpoint post004
 ```
 
 Keep the backup private and store the exact lowercase SHA-256 privately.
@@ -262,15 +241,13 @@ Requires explicit separate 005 approval and the verified post-004 digest.
 
 ```sh
 export FR_SCOPE='005'
-python3 -m rehearsal.migrate 005
+python -m rehearsal.migrate 005 --temporary-trigger-trust
 ```
 
 After the runner completes, execute the read-only validation:
 
 ```sh
-mysql --protocol=TCP --host=127.0.0.1 --port=33070 \
-  --database=banking_fraud_response_test \
-  < database/migrations/005_fraud_response_validate.sql
+sentinel_mysql < database/migrations/005_fraud_response_validate.sql
 ```
 
 Expected:
@@ -297,7 +274,7 @@ REVOKE UPDATE (role) ON banking_fraud_response_test.users
   FROM 'fr_objects'@'127.0.0.1';
 REVOKE CREATE, ALTER, REFERENCES, INDEX, CREATE VIEW, SHOW VIEW,
        CREATE ROUTINE, ALTER ROUTINE, EXECUTE, TRIGGER, INSERT, SELECT
-  ON `banking_fraud_response_test`.* FROM 'fr_objects'@'127.0.0.1';
+  ON `banking\_fraud\_response\_test`.* FROM 'fr_objects'@'127.0.0.1';
 SHOW GRANTS FOR 'fr_objects'@'127.0.0.1';
 ```
 
@@ -315,7 +292,7 @@ SHOW GRANTS FOR 'fr_fixture'@'127.0.0.1';
 SHOW GRANTS FOR 'fr_probe'@'127.0.0.1';
 ```
 
-No account may have global privileges or `GRANT OPTION`.
+No fr_ account may have global privileges or `GRANT OPTION`.
 
 ## K. Configure restricted SSH forwarding
 
@@ -359,12 +336,14 @@ Required owner response:
 Safe for project discussion: branch, commit, migration status, 19-table result,
 and public SSH host key format.
 
-Privately transfer: passwords, private SSH key material, backup files, exact
+Privately transfer: limited account credentials by secret manager, exact
 data directory and server UUID.
 
-Never email or chat private key contents or passwords.
+Keep private keys, owner credentials and backups local. Never email or chat private key contents or passwords.
 
 ## M. Failure handling
+
+On crash, connection loss, interruption or uncertain SET outcome, stop the runner. Reconfirm the independent session targets the approved UUID, directory, schema and port. Immediately run `SET GLOBAL log_bin_trust_function_creators = 0;` and verify `SELECT @@log_bin, @@global.log_bin_trust_function_creators;` returns 1 and 0. Keep the clone isolated until confirmed.
 
 Stop if:
 
@@ -372,7 +351,7 @@ Stop if:
 - the database or port differs
 - migration prerequisites fail
 - binary logging policy blocks trigger creation
-- extra privileges or globals would be required
+- privileges or settings beyond the approved trust windows would be required
 - a migration returns a partial or uncertain DDL state
 - the post-004 restore test fails
 - account grants exceed the approved matrix
@@ -382,4 +361,4 @@ Do not retry a DDL stage in place. Restore the verified recovery point before
 retrying. Lock temporary accounts immediately. Close sessions and restore the
 clean snapshot before any later window.
 
-Every write is write-capable and requires separate approval.
+Use the owner-supervised stages in the quickstart.

@@ -1,10 +1,12 @@
 # Sentinel Windows Testing Guide
 
+Follow [Part B of the prototype quickstart](SENTINEL_PROTOTYPE_QUICKSTART.md) for the approved checkout, SSH pinning and owner coordination. Require logging on and trust restored to zero before connecting. The temporary trust flag is Mac-only.
+
 **Status:** NO-GO until the database owner completes the isolated setup.
 All commands are owner-authorized, synthetic-only, and read-only unless a stage
 is explicitly marked write-capable.
 
-The original `\\.env` and the original project virtual environment are not used.
+The original `.env` and the original project virtual environment are not used.
 
 ## Stage 1: Activate the permanent environment
 
@@ -18,7 +20,7 @@ PowerShell:
 
 ```powershell
 Set-Location "C:\Users\Sharvani M\Documents\clg\Sentinel-Phase3B"
-.\\.venv-integration\Scripts\Activate.ps1
+.\.venv-integration\Scripts\Activate.ps1
 python -VV
 python -m pip check
 ```
@@ -177,12 +179,13 @@ The fixture process prompts for:
 - one unique password for `response_maker`
 - one unique password for `response_checker_a`
 - one unique password for `response_checker_b`
+- one unique password for `response_customer`
 
 Never log or print fixture passwords.
 
 Expected:
 
-- three synthetic staff users
+- three synthetic staff users and one approved CUSTOMER
 - one maker
 - two bank managers
 - four synthetic response cases
@@ -269,7 +272,7 @@ The rehearsal frontend is:
 - feature flag: `VITE_SENTINEL_RESPONSE=1`
 - CSRF: use the application login/session flow; do not bypass it
 
-Test accounts are the three synthetic fixture identities only.
+Test accounts are the four synthetic fixture identities only.
 
 ## Stage 9: Manual website walkthrough
 
@@ -286,11 +289,11 @@ Use an isolated browser profile.
 8. Login as `response_checker_a` (`BANK_MANAGER`).
 9. Approve the pending request.
 10. Verify the HOLD/RESTRICT position and audit events.
-11. As an authorized manager, submit or approve a RECOVER/RELEASE request for
+11. As the analyst, submit and have a manager approve a RECOVER/RELEASE request for
     the open position.
 12. Inspect historical state and verify the original investigation and
     transaction amounts remain unchanged.
-13. Logout and verify a customer identity cannot access staff response routes.
+13. Log out and sign in as `response_customer`. Verify staff UI denial and HTTP 403 from `/api/v1/containment/summary` in that authenticated browser.
 
 Do not test any unsupported route or attempt real financial operations.
 

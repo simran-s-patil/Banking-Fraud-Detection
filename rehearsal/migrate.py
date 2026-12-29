@@ -1,6 +1,13 @@
 """One authorized stage per invocation. No file, host or statement override."""
 import argparse
-from rehearsal.guard import connect, require, rows, secret
+from contextlib import ExitStack, closing, contextmanager
+from getpass import getpass
+import os
+import re
+
+import mysql.connector
+
+from rehearsal.guard import ACCOUNTS, PORT, TARGET, check_scope, connect, require, rows, secret
 from rehearsal.sql_review import FILES, statements
 
 BASE = dict(Account=800, AccountType=2, Customer=500, Merchant=60, Transaction=20000,
@@ -74,31 +81,122 @@ def baseline(c, stage):
             == ([("Response_Resources",)] if stage==6 else []),"Unexpected views")
 
 
-def main():
-    parser=argparse.ArgumentParser()
-    parser.add_argument("phase", choices=FILES)
-    phase=parser.parse_args().phase
-    sql=list(statements(phase))
-    c=connect(phase,secret(phase))
+TRIGGERS = {
+    "003": ["trg_audit_logs_no_update", "trg_audit_logs_no_delete"],
+    "005": ["response_submission_guard", "response_decision_guard",
+            "response_transition_guard", "response_log_no_update", "response_log_no_delete"],
+}
+
+
+def trigger_range(phase, sql):
+    require(phase in TRIGGERS, "Temporary trust only applies to 003 and 005")
+    header = re.compile(r"CREATE TRIGGER (?:IF NOT EXISTS )?(\w+)\b")
+    found = [(i, match.group(1)) for i, q in enumerate(sql) if (match := header.match(q))]
+    require([name for _, name in found] == TRIGGERS[phase], "Unexpected triggers")
+    block = range(found[0][0], found[-1][0] + 1)
+    require(len(block) == len(found), "Non-trigger in trust window")
+    return block
+
+
+def owner_connection(phase):
+    require(phase in TRIGGERS, "Invalid owner scope")
+    check_scope(phase)
+    account = os.environ["FR_OWNER_ACCOUNT"]
+    require(re.fullmatch(r"[A-Za-z0-9_.-]+@(localhost|127\.0\.0\.1)", account)
+            and account.split("@")[0].lower() not in ACCOUNTS.values(),
+            "Expected separate local owner")
+    require(input("Approve temporary global trust for this trigger block (type TRUST-"
+                  + phase + "): ") == "TRUST-" + phase, "Owner approval missing")
+    password = getpass("Local owner password: ")
+    require(password, "Empty credential")
+    return mysql.connector.connect(host="127.0.0.1", port=PORT, database=TARGET,
+                                   user=account.split("@")[0], password=password,
+                                   use_pure=True, allow_local_infile=False,
+                                   connection_timeout=5, autocommit=True)
+
+
+def verify_pair(owner, installer, trust):
+    expected = (TARGET, PORT, os.environ["FR_CLONE_UUID"], os.environ["FR_CLONE_DIR"],
+                "26.10.0", 1, 1, trust)
+    for conn, account in ((owner, os.environ["FR_OWNER_ACCOUNT"]),
+                          (installer, "fr_objects@127.0.0.1")):
+        result = rows(conn, """SELECT DATABASE(),@@port,@@server_uuid,@@datadir,VERSION(),
+            @@global.log_bin,@@session.sql_log_bin,@@global.log_bin_trust_function_creators,
+            CURRENT_USER()""")
+        require(result == [expected + (account,)], "Wrong clone, identity or logging state")
+
+
+class RestorationError(RuntimeError):
+    pass
+
+
+@contextmanager
+def trigger_trust(owner, installer):
+    verify_pair(owner, installer, 0)
+    # The server may have applied SET even if its acknowledgement never arrives.
     try:
-        c.start_transaction(readonly=True)
-        baseline(c,int(phase))
-        c.rollback()
-        c.autocommit=True
-        with c.cursor(buffered=True) as cur:
-            for number,statement in enumerate(sql,1):
-                cur.execute(statement)
-                while cur.nextset():
-                    pass
-                print("Completed",phase,number,flush=True)
-        baseline(c,int(phase)+1)
-        print("Stage verified",phase)
+        with owner.cursor() as cur:
+            cur.execute("SET GLOBAL log_bin_trust_function_creators = 1")
+        verify_pair(owner, installer, 1)
+        yield
     finally:
-        c.close()
+        try:
+            with owner.cursor() as cur:
+                cur.execute("SET GLOBAL log_bin_trust_function_creators = 0")
+            verify_pair(owner, installer, 0)
+        except BaseException as exc:
+            raise RestorationError("Use the independent owner recovery session") from exc
+        print("Trust restored and verified (log_bin=1, trust=0)", flush=True)
+
+
+def execute_stage(c, phase, sql, owner=None):
+    block = trigger_range(phase, sql) if owner is not None else range(0)
+    if owner is not None:
+        verify_pair(owner, c, 0)
+    with c.cursor(buffered=True) as cur:
+        def execute(statement):
+            cur.execute(statement)
+            while cur.nextset():
+                pass
+
+        for i, statement in enumerate(sql):
+            if block and i == block.start:
+                with trigger_trust(owner, c):
+                    for index in block:
+                        execute(sql[index])
+                print("Completed triggers", phase, len(block), flush=True)
+            elif i not in block:
+                execute(statement)
+                print("Completed", phase, i + 1, flush=True)
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("phase", choices=FILES)
+    parser.add_argument("--temporary-trigger-trust", action="store_true",
+                        help="Mac owner authorizes temporary global trust for 003 or 005 triggers")
+    args = parser.parse_args()
+    phase = args.phase
+    if args.temporary_trigger_trust and phase not in TRIGGERS:
+        parser.error("Temporary trigger trust is only available for 003 and 005")
+    sql = list(statements(phase))
+    with ExitStack() as stack:
+        c = stack.enter_context(closing(connect(phase, secret(phase))))
+        c.start_transaction(readonly=True)
+        baseline(c, int(phase))
+        c.rollback()
+        c.autocommit = True
+        owner = (stack.enter_context(closing(owner_connection(phase)))
+                 if args.temporary_trigger_trust else None)
+        execute_stage(c, phase, sql, owner)
+        baseline(c, int(phase) + 1)
+        print("Stage verified", phase)
 
 
 if __name__=="__main__":
     try:
         main()
-    except Exception as exc:
-        raise SystemExit(f"STOP. Inspect clone before any retry. {type(exc).__name__} {getattr(exc,'errno','')}") from None
+    except (Exception, KeyboardInterrupt) as exc:
+        raise SystemExit("STOP. Use independent owner session to verify log_bin=1 and restore "
+                         "trust=0 immediately. Inspect clone before retry. "
+                         f"{type(exc).__name__} {getattr(exc,'errno','')}") from None

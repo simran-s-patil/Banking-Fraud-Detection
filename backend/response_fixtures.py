@@ -62,15 +62,25 @@ def main(argv=None):
         finally:
             verifier.rollback()
     operator = secret("fixtures")
-    staff = []
+    accounts = []
     seen = set()
     for name, role in [("response_maker", "FRAUD_ANALYST"),
-                       ("response_checker_a", "BANK_MANAGER"), ("response_checker_b", "BANK_MANAGER")]:
+                       ("response_checker_a", "BANK_MANAGER"),
+                       ("response_checker_b", "BANK_MANAGER"),
+                       ("response_customer", "CUSTOMER")]:
         value = getpass(f"New unique password for {name}: ")
         if value in seen or value != getpass("Confirm password: "):
             raise SystemExit("Passwords must match and be distinct")
         seen.add(value)
-        staff.append(prepare_staff_account(name, name + "@example.invalid", value, role))
+        email = name + "@example.invalid"
+        if role == "CUSTOMER":
+            from backend.auth_service import hash_password
+            from backend.password_policy import validate_password_policy
+
+            validate_password_policy(value, username=name, email=email)
+            accounts.append((name, email, hash_password(value), role))
+        else:
+            accounts.append(prepare_staff_account(name, email, value, role))
     seen.clear()
     del value
     # The operator uses the temporary fixture identity after runtime verification.
@@ -82,7 +92,7 @@ def main(argv=None):
             require(cur.fetchone() == (0,), "Response baseline must be empty")
             cur.execute("SELECT COUNT(user_id) FROM users")
             require(cur.fetchone() == (1,), "Expected a clean restored baseline")
-            cur.executemany(STAFF_INSERT, staff)
+            cur.executemany(STAFF_INSERT, accounts)
             ids = cases(cur)
         conn.commit()
     except BaseException:

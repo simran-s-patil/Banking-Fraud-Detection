@@ -1,11 +1,15 @@
 # Sentinel Final Acceptance Checklist
 
+Start with [the prototype quickstart](SENTINEL_PROTOTYPE_QUICKSTART.md). Its acceptance list defines the demo minimum. Retain the extended race and rollback rows below as additional evidence. OFF rows record offline results only.
+
 Live MySQL results remain **PENDING** until owner-authorized rehearsal is
 executed. Offline completion does not prove live compatibility.
 
 | Test ID | Test scenario | Responsible person | Required environment | Expected result | Actual result | Evidence | Status |
 |---|---|---|---|---|---|---|---|
-| ADM-001 | Integration branch and commit | Developer | Git checkout | Branch `integration/sentinel-fraud-response`, commit `e67f65af004...` |  | Git status/HEAD | PASS offline |
+| ADM-001 | Integration branch and commit | Developer | Git checkout | Branch `integration/sentinel-fraud-response`, full approved implementation hash verified on both machines |  | Git status/HEAD | PENDING |
+| ADM-TRUST | 003 and 005 owner windows | Owner | Independent local session | Two then five triggers, logging 1 throughout, trust 0 after each stage, no change for 004 | | Runner and independent readback | PENDING |
+| ADM-DEF | Object ownership | Owner | Isolated clone | All new definers fr_objects@127.0.0.1, invoker view, definer procedures | | Metadata | PENDING |
 | ADM-002 | Original database untouched | Owner + Developer | Isolated clone | No port 3306 or original database writes |  | Owner confirmation | PENDING |
 | ADM-003 | Isolated server identity | Owner | Port 33070 | Approved UUID, datadir, loopback-only process |  | Private owner record | PENDING |
 | ADM-004 | Restore-tested post-004 backup | Owner | Disposable instance | 15-table baseline restores and verifies |  | Backup + checksum | PENDING |
@@ -17,7 +21,7 @@ executed. Offline completion does not prove live compatibility.
 | SSH-001 | Tailscale peer | Owner + Developer | Tailscale + Windows | Exact approved peer/ID only |  | status --json | PENDING |
 | SSH-002 | SSH host key | Owner + Developer | OpenSSH | Independently verified Ed25519 key |  | known-host entry | PENDING |
 | SSH-003 | Restricted forwarding | Owner + Developer | Tailscale + OpenSSH | Only 127.0.0.1:33070 allowed |  | SSH config and negative test | PENDING |
-| SSH-004 | Port 3306 denied | Owner + Developer | Tunnel | 3306 forwarding and direct use rejected |  | Negative evidence | PENDING |
+| SSH-004 | Port 3306 denied | Owner + Developer | Tunnel | Only isolated destination allowed, never attempt original connection |  | Effective SSH configuration | PENDING |
 | SSH-005 | Tunnel cleanup | Developer | Windows | Listener closes and child process terminates |  | Task/network evidence | PENDING |
 | SCH-001 | 19-table baseline | Owner + Developer | Isolated MySQL | Exact 19 tables plus response objects |  | information_schema | PENDING |
 | SCH-002 | Migration 003 effects | Owner | Isolated MySQL | audit/reset/RBAC objects present |  | Validation | PENDING |
@@ -25,7 +29,7 @@ executed. Offline completion does not prove live compatibility.
 | SCH-004 | Migration 005 effects | Owner | Isolated MySQL | Four response tables, view, 5 triggers, 2 procedures |  | validate.sql | PENDING |
 | SCH-005 | Response role contract | Owner + Developer | Isolated MySQL | CUSTOMER/BANK_MANAGER/FRAUD_ANALYST enum |  | SHOW COLUMNS | PENDING |
 | FIX-001 | Clean fixture baseline | Developer | Verify scope | Required row counts and zero Containment_Request |  | Launcher output | PENDING |
-| FIX-002 | Fixture provisioning | Developer | Fixtures scope | Three staff users and four synthetic cases |  | Counts and sanitized evidence | PENDING |
+| FIX-002 | Fixture provisioning | Developer | Fixtures scope | Three staff, one CUSTOMER and four synthetic cases |  | Counts and sanitized evidence | PENDING |
 | FIX-003 | No fixture password disclosure | Developer | Fixtures scope | Passwords never printed or committed |  | Terminal/git review | PENDING |
 | FIX-004 | Fixture account retirement | Owner | Post-fixture | fr_fixture locked and privileges revoked |  | SHOW GRANTS | PENDING |
 | DB-001 | Foreign keys | Developer | Tests scope | Cross-reference constraints enforced |  | exercise output | PENDING |
@@ -52,11 +56,11 @@ executed. Offline completion does not prove live compatibility.
 | UI-003 | Manager approval | Developer | Isolated API/frontend | Bank manager approves once |  | Screenshot/audit | PENDING |
 | UI-004 | Simulated position | Developer | Isolated API/frontend | Hold/restrict visible without real funds move |  | Screenshot/state | PENDING |
 | UI-005 | Recovery/release | Developer | Isolated API/frontend | Position closes and history remains |  | Screenshot/state | PENDING |
-| UI-006 | Unauthorized customer denial | Developer | Isolated API/frontend | Customer cannot access response staff route |  | Screenshot/status | PENDING |
+| UI-006 | Unauthorized customer denial | Developer | Isolated API/frontend | Authenticated response_customer denied staff route and summary returns 403 |  | Screenshot/status | PENDING |
 | BAK-001 | Post-005 snapshot | Owner | Isolated MySQL | Clean post-005 snapshot retained privately |  | Backup record | PENDING |
 | BAK-002 | Snapshot restore rehearsal | Owner | Independent disposable instance | Restore matches 19-table contract |  | Restore report | PENDING |
 | RBK-001 | Rollback rehearsal | Owner | Separate disposable instance | 005 rollback stopped and restore verified |  | Owner evidence | PENDING |
-| OFF-001 | Backend offline suite | Developer | Permanent .venv-integration | 311 pass, 1 live test deselected | 311 pass, 1 deselected, 10 warnings | pytest output | PASS |
+| OFF-001 | Backend offline suite | Developer | Permanent .venv-integration | 338 pass, 1 live test deselected | 338 pass, 1 deselected, 10 warnings | pytest output | PASS |
 | OFF-002 | Frontend fixture tests | Developer | Permanent .venv-integration | 7 pass | 7 pass | node test output | PASS |
 | OFF-003 | Frontend type check | Developer | Node/npm | TypeScript passes | Pass | tsc output | PASS |
 | OFF-004 | Production build | Developer | Node/npm | Production build passes | Pass | Vite output | PASS |
