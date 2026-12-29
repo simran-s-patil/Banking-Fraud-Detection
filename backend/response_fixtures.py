@@ -5,9 +5,7 @@ import os
 import sys
 import warnings
 
-import mysql.connector
-
-TARGET = "banking_fraud_response_test"
+from rehearsal.guard import TARGET, connect, secret, require
 
 
 def cases(cur):
@@ -39,17 +37,31 @@ def cases(cur):
     return result
 
 
-def main():
+def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--database", required=True, choices=[TARGET])
     parser.add_argument("--confirm-disposable", action="store_true", required=True)
-    parser.parse_args()
+    parser.parse_args(argv)
     if not sys.stdin.isatty():
         raise SystemExit("Interactive terminal required")
     warnings.simplefilter("error", category=GetPassWarning)
     os.environ["PYTHON_DOTENV_DISABLED"] = "1"
     from backend.create_user import prepare_staff_account, STAFF_INSERT
 
+    # The narrow fixture account cannot inspect routine metadata.
+    from contextlib import closing
+    with closing(connect("fixture_check", secret("fixture_check"))) as verifier:
+        verifier.start_transaction(readonly=True)
+        try:
+            with verifier.cursor() as cur:
+                for table, expected in [("users", 1), ("Investigation", 1), ("Transaction", 20000),
+                                        ("Fraud_Alert", 25), ("Containment_Request", 0)]:
+                    key = "user_id" if table == "users" else "*"
+                    cur.execute(f"SELECT COUNT({key}) FROM `{table}`")
+                    require(cur.fetchone() == (expected,), "Restore pre-fixture snapshot")
+        finally:
+            verifier.rollback()
+    operator = secret("fixtures")
     staff = []
     seen = set()
     for name, role in [("response_maker", "FRAUD_ANALYST"),
@@ -61,17 +73,15 @@ def main():
         staff.append(prepare_staff_account(name, name + "@example.invalid", value, role))
     seen.clear()
     del value
-    # Owner runs this locally on the isolated Mac using a temporary fixture-only identity.
-    conn = mysql.connector.connect(host="127.0.0.1", port=3306, database=TARGET, user="fr_fixture",
-                                   password=getpass("Fixture operator password: "), autocommit=False)
+    # The operator uses the temporary fixture identity after runtime verification.
+    conn = connect("fixtures", operator)
     try:
+        conn.start_transaction()
         with conn.cursor() as cur:
-            cur.execute("SELECT DATABASE()")
-            if cur.fetchone() != (TARGET,):
-                raise ValueError("Wrong schema")
-            cur.execute("SELECT CURRENT_USER()")
-            if cur.fetchone()[0] not in ("fr_fixture@localhost", "fr_fixture@127.0.0.1"):
-                raise ValueError("Wrong principal")
+            cur.execute("SELECT COUNT(request_id) FROM Containment_Request")
+            require(cur.fetchone() == (0,), "Response baseline must be empty")
+            cur.execute("SELECT COUNT(user_id) FROM users")
+            require(cur.fetchone() == (1,), "Expected a clean restored baseline")
             cur.executemany(STAFF_INSERT, staff)
             ids = cases(cur)
         conn.commit()

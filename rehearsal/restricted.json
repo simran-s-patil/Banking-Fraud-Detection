@@ -1,0 +1,40 @@
+{
+  "fr_fixture": [
+    "GRANT SELECT (AccountNumber) ON banking_fraud_response_test.Account",
+    "GRANT SELECT (TransactionTypeID, TypeName) ON banking_fraud_response_test.TransactionType",
+    "GRANT INSERT (username,email,password_hash,role,is_active,status) ON banking_fraud_response_test.users",
+    "GRANT INSERT (SenderAccountNumber,ReceiverUPIID,TransactionTypeID,Amount,Status) ON banking_fraud_response_test.`Transaction`",
+    "GRANT INSERT (TransactionID,AlertReason,ReviewStatus) ON banking_fraud_response_test.Fraud_Alert",
+    "GRANT INSERT (AlertID,InvestigatorName,StartDate,ResolutionDate,Outcome,ResolutionStatus) ON banking_fraud_response_test.Investigation",
+    "GRANT SELECT (request_id) ON `banking_fraud_response_test`.`Containment_Request`",
+    "GRANT SELECT (user_id) ON `banking_fraud_response_test`.`users`"
+  ],
+  "fr_probe": [
+    "GRANT SELECT (user_id,role,is_active,status,full_name,department,employee_id,requested_role,reviewed_by,reviewed_at,rejection_reason,failed_login_count,locked_until,password_changed_at), UPDATE (role,is_active,status) ON `banking_fraud_response_test`.`users`",
+    "GRANT SELECT (id), INSERT (action,outcome,prev_hash,row_hash), UPDATE (outcome), DELETE ON `banking_fraud_response_test`.`audit_logs`",
+    "GRANT SELECT (id) ON `banking_fraud_response_test`.`password_reset_tokens`",
+    "GRANT SELECT, UPDATE (status,version,reason) ON `banking_fraud_response_test`.`Containment_Request`",
+    "GRANT SELECT, INSERT ON `banking_fraud_response_test`.`Action_Approval`",
+    "GRANT SELECT ON `banking_fraud_response_test`.`Response_Position`",
+    "GRANT SELECT, UPDATE (reason), DELETE ON `banking_fraud_response_test`.`Fraud_Audit_Log`"
+  ],
+  "fr_test_runtime": [
+    "GRANT SELECT ON `banking_fraud_response_test`.`Account`",
+    "GRANT SELECT ON `banking_fraud_response_test`.`AccountType`",
+    "GRANT SELECT ON `banking_fraud_response_test`.`Customer`",
+    "GRANT SELECT ON `banking_fraud_response_test`.`Fraud_Alert`",
+    "GRANT SELECT ON `banking_fraud_response_test`.`Investigation`",
+    "GRANT SELECT ON `banking_fraud_response_test`.`Merchant`",
+    "GRANT SELECT ON `banking_fraud_response_test`.`Transaction`",
+    "GRANT SELECT ON `banking_fraud_response_test`.`TransactionType`",
+    "GRANT SELECT (user_id, username, email, password_hash, role, is_active, status, locked_until) ON `banking_fraud_response_test`.`users`",
+    "GRANT SELECT (session_id, user_id, csrf_token, expires_at, revoked_at), INSERT (session_id, user_id, csrf_token, expires_at, created_at), UPDATE (revoked_at) ON `banking_fraud_response_test`.`auth_sessions`",
+    "GRANT SELECT, INSERT (investigation_id, account_number, action, amount, target_id, reason, maker_id, idem, created_at, transaction_id, original_amount), UPDATE (status, version) ON `banking_fraud_response_test`.`Containment_Request`",
+    "GRANT SELECT, INSERT (request_id, checker_id, decision, reason, decided_at) ON `banking_fraud_response_test`.`Action_Approval`",
+    "GRANT SELECT, INSERT (request_id, actor_id, event, previous_state, new_state, reason, occurred_at) ON `banking_fraud_response_test`.`Fraud_Audit_Log`",
+    "GRANT SELECT ON `banking_fraud_response_test`.`Response_Position`",
+    "GRANT SELECT ON `banking_fraud_response_test`.`Response_Resources`",
+    "GRANT EXECUTE ON PROCEDURE `banking_fraud_response_test`.sp_lock_response_sender",
+    "GRANT EXECUTE ON PROCEDURE `banking_fraud_response_test`.sp_apply_response"
+  ]
+}
