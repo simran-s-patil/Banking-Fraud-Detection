@@ -1,3 +1,5 @@
+import { useAuth } from '../context/AuthContext'
+import { responseVisible } from '../response/access'
 import { useEffect, useState } from 'react'
 import { useParams, Link } from 'react-router-dom'
 import { ArrowLeft, Users, ArrowLeftRight, ChevronLeft, ChevronRight } from 'lucide-react'
@@ -12,6 +14,7 @@ import type { CustomerDetailResponse } from '../types/api'
 const TXN_PAGE_SIZE = 25
 
 export default function CustomerDetail() {
+  const { user } = useAuth()
   const { id } = useParams<{ id: string }>()
   const [detail, setDetail] = useState<CustomerDetailResponse | null>(null)
   const [txnOffset, setTxnOffset] = useState(0)
@@ -153,6 +156,8 @@ export default function CustomerDetail() {
                         <tr key={acc.AccountNumber}>
                           <td className="font-mono font-medium text-sentinel-textPrimary">
                             {acc.AccountNumber}
+                            {responseVisible(import.meta.env.VITE_SENTINEL_RESPONSE, user?.role) &&
+                              <Link className="block text-sky-700 underline" to={`/response?account=${acc.AccountNumber}`}>Fraud response</Link>}
                           </td>
                           <td className="text-xs text-sentinel-textSecondary">{acc.AccountType}</td>
                           <td className="text-right font-mono font-semibold text-sentinel-textPrimary tabular-nums">

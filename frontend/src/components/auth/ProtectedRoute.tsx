@@ -1,9 +1,10 @@
+import { isResponseStaff } from '../../response/access'
 import { Navigate, Outlet, useLocation } from 'react-router-dom'
 import { useAuth } from '../../context/AuthContext'
 import { Spinner } from '../ui/Spinner'
 
 export default function ProtectedRoute() {
-  const { user, isLoading } = useAuth()
+  const { user, isLoading, logout } = useAuth()
   const location = useLocation()
 
   if (isLoading) {
@@ -19,5 +20,10 @@ export default function ProtectedRoute() {
     return <Navigate to="/login" replace state={{ from: location }} />
   }
 
+  if (!isResponseStaff(user.role)) {
+    return <main className="p-8" role="alert">Staff access required.
+      <button className="btn-secondary ml-3" onClick={() => void logout()}>Sign out</button>
+    </main>
+  }
   return <Outlet />
 }

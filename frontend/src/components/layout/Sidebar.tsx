@@ -1,3 +1,5 @@
+import { useAuth } from '../../context/AuthContext'
+import { responseVisible } from '../../response/access'
 import { NavLink, useLocation } from 'react-router-dom'
 import {
   LayoutDashboard,
@@ -14,13 +16,15 @@ import {
 import { useState } from 'react'
 import { useMetrics } from '../../hooks/useMetrics'
 
-const navItems = [
+const navItems = (role?: string) => [
   { to: '/',               label: 'Overview',       icon: LayoutDashboard },
   { to: '/transactions',   label: 'Transactions',   icon: ArrowLeftRight  },
   { to: '/customers',      label: 'Customers',      icon: Users           },
   { to: '/alerts',         label: 'Fraud Alerts',   icon: ShieldAlert     },
   { to: '/investigations', label: 'Investigations', icon: Search          },
   { to: '/network',        label: 'Network Intel',  icon: Network         },
+  ...(responseVisible(import.meta.env.VITE_SENTINEL_RESPONSE, role)
+    ? [{ to: '/response', label: 'Fraud Response', icon: ShieldCheck }] : []),
 ]
 
 interface SidebarProps {
@@ -29,6 +33,7 @@ interface SidebarProps {
 }
 
 export default function Sidebar({ mobileOpen = false, onCloseMobile }: SidebarProps) {
+  const { user } = useAuth()
   const [collapsed, setCollapsed] = useState(false)
   const location = useLocation()
   const { data: metrics } = useMetrics()
@@ -91,7 +96,7 @@ export default function Sidebar({ mobileOpen = false, onCloseMobile }: SidebarPr
               MAIN NAVIGATION
             </p>
           )}
-          {navItems.map(({ to, label, icon: Icon }) => {
+          {navItems(user?.role).map(({ to, label, icon: Icon }) => {
             const isActive =
               to === '/'
                 ? location.pathname === '/'

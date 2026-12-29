@@ -187,7 +187,7 @@ def test_graph_api_auth_and_endpoints():
     ]:
         assert client.get(path).status_code == 401
 
-    app.dependency_overrides[get_current_user] = lambda: {"user_id": 1, "username": "janvishegde", "role": "Analyst"}
+    app.dependency_overrides[get_current_user] = lambda: {"user_id": 1, "username": "synthetic_analyst", "role": "FRAUD_ANALYST"}
     try:
         with patch("backend.graph_service.get_graph_overview", return_value={"node_count": 4, "edge_count": 4}), \
              patch("backend.graph_service.get_account_graph_profile", return_value={"account_number": 1001, "reasons": ["OK"]}), \

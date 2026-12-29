@@ -17,7 +17,15 @@ from backend.db_connection import get_connection
 
 SESSION_COOKIE_NAME = "bfd_session"
 CSRF_HEADER_NAME = "X-CSRF-Token"
-ALLOWED_ROLES = ("Analyst", "Investigator")
+STAFF_ROLES = ("FRAUD_ANALYST", "BANK_MANAGER")
+ALLOWED_ROLES = (*STAFF_ROLES, "CUSTOMER")
+
+
+def account_enabled(row: dict) -> bool:
+    """Require migration 004 identity and current approval on every session lookup."""
+    return (bool(row["is_active"]) and row["status"] == "APPROVED"
+            and row["role"] in ALLOWED_ROLES
+            and (row["locked_until"] is None or row["locked_until"] <= _utc_now_naive()))
 
 _password_hasher = PasswordHasher()  # Defaults to Argon2id in argon2-cffi
 
@@ -188,7 +196,7 @@ def authenticate_user(identifier: str, password: str) -> dict:
         cursor = connection.cursor(dictionary=True)
         cursor.execute(
             """
-            SELECT user_id, username, email, password_hash, role, is_active
+            SELECT user_id, username, email, password_hash, role, is_active, status, locked_until
             FROM users
             WHERE username = %s OR email = %s
             LIMIT 1
@@ -208,7 +216,7 @@ def authenticate_user(identifier: str, password: str) -> dict:
     if not verify_password(password, user["password_hash"]):
         raise AuthenticationError("Invalid username/email or password.")
 
-    if not bool(user["is_active"]):
+    if not account_enabled(user):
         raise AuthenticationError("Invalid username/email or password.")
 
     return {
@@ -269,7 +277,7 @@ def get_session_with_user(session_id: str) -> dict | None:
                 u.user_id,
                 u.username,
                 u.role,
-                u.is_active
+                u.is_active, u.status, u.locked_until
             FROM auth_sessions s
             INNER JOIN users u ON s.user_id = u.user_id
             WHERE s.session_id = %s
@@ -288,7 +296,7 @@ def get_session_with_user(session_id: str) -> dict | None:
         return None
     if row["revoked_at"] is not None:
         return None
-    if not bool(row["is_active"]):
+    if not account_enabled(row):
         return None
 
     expires_at = row["expires_at"]
@@ -377,6 +385,8 @@ def get_current_session(request: Request) -> dict:
 
 def get_current_user(session: dict = Depends(get_current_session)) -> dict:
     """FastAPI dependency: return the authenticated user dictionary."""
+    if session["user"]["role"] not in STAFF_ROLES:
+        raise HTTPException(403, "Staff access required.")
     return session["user"]
 
 
@@ -390,4 +400,11 @@ def require_csrf(
             provided_csrf, session["csrf_token"]
         ):
             raise HTTPException(status_code=403, detail="Invalid or missing CSRF token.")
+    return session
+
+
+def require_analyst_write(session: dict = Depends(require_csrf)) -> dict:
+    """Legacy investigation, alert and scoring mutations are analyst operations."""
+    if session["user"]["role"] != "FRAUD_ANALYST":
+        raise HTTPException(403, "Fraud analyst required.")
     return session

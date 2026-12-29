@@ -19,10 +19,12 @@ from backend.auth_service import (
     get_current_user,
     login_rate_limiter,
     require_csrf,
+    require_analyst_write,
     revoke_session,
     set_session_cookie,
 )
 from backend.db_connection import get_connection, test_connection
+from backend.containment_api import router as containment_router
 from backend import (
     alert_service,
     customer_service,
@@ -42,6 +44,7 @@ app = FastAPI(
     description="Backend API for the Banking Fraud Detection System",
     version="1.0.0",
 )
+app.include_router(containment_router)
 
 
 class LoginRequest(BaseModel):
@@ -467,7 +470,7 @@ def list_alerts(
 @app.post("/api/v1/alerts/generate")
 def generate_alerts_endpoint(
     payload: AlertGenerateRequest,
-    session: dict = Depends(require_csrf),
+    session: dict = Depends(require_analyst_write),
 ):
     """Generate fraud alerts idempotently for scored high-risk/fraudulent transactions."""
     try:
@@ -501,7 +504,7 @@ def get_alert_detail(
 def update_alert_status(
     alert_id: int,
     payload: AlertStatusUpdateRequest,
-    session: dict = Depends(require_csrf),
+    session: dict = Depends(require_analyst_write),
 ):
     """Update the review status of an existing fraud alert."""
     try:
@@ -568,7 +571,7 @@ def get_investigation_detail(
 @app.post("/api/v1/investigations", status_code=201)
 def create_investigation_endpoint(
     payload: InvestigationCreateRequest,
-    session: dict = Depends(require_csrf),
+    session: dict = Depends(require_analyst_write),
 ):
     """Create an investigation for an existing fraud alert."""
     try:
@@ -589,7 +592,7 @@ def create_investigation_endpoint(
 def update_investigation_endpoint(
     investigation_id: int,
     payload: InvestigationUpdateRequest,
-    session: dict = Depends(require_csrf),
+    session: dict = Depends(require_analyst_write),
 ):
     """Update investigation notes, outcome, and resolution status."""
     try:
@@ -620,7 +623,7 @@ def list_scoring_models(current_user: dict = Depends(get_current_user)):
 @app.post("/api/v1/scoring/run")
 def run_batch_scoring(
     payload: ScoringRunRequest,
-    session: dict = Depends(require_csrf),
+    session: dict = Depends(require_analyst_write),
 ):
     """Score unscored transactions (or explicitly specified IDs) using the ML pipeline."""
     try:
@@ -641,7 +644,7 @@ def run_batch_scoring(
 def score_single_transaction(
     transaction_id: int,
     payload: SingleTransactionScoreRequest,
-    session: dict = Depends(require_csrf),
+    session: dict = Depends(require_analyst_write),
 ):
     """Score or explicitly rescore a single transaction using the ML pipeline."""
     if transaction_id <= 0:

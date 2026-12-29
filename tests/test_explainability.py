@@ -294,7 +294,7 @@ def test_explainability_api_auth_404_503_and_global(monkeypatch):
         "session_id": "b" * 64,
         "csrf_token": "c" * 64,
         "expires_at": "2099-01-01T00:00:00+00:00",
-        "user": {"user_id": 1, "username": "analyst", "role": "Analyst"},
+        "user": {"user_id": 1, "username": "analyst", "role": "FRAUD_ANALYST"},
     }
     monkeypatch.setattr(auth_service, "verify_session_cookie", lambda _: "b" * 64)
     monkeypatch.setattr(auth_service, "get_session_with_user", lambda _: valid_session)

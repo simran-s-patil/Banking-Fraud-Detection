@@ -1,3 +1,5 @@
+import { useAuth } from '../context/AuthContext'
+import { responseVisible } from '../response/access'
 import { useEffect, useState } from 'react'
 import { useParams, Link } from 'react-router-dom'
 import { ArrowLeft, CheckCircle2, Save, Search } from 'lucide-react'
@@ -27,6 +29,7 @@ const RESOLUTION_STATUSES: ResolutionStatus[] = [
 ]
 
 export default function InvestigationDetail() {
+  const { user } = useAuth()
   const { id } = useParams<{ id: string }>()
   const [inv, setInv] = useState<Investigation | null>(null)
   const [notes, setNotes] = useState('')
@@ -97,6 +100,8 @@ export default function InvestigationDetail() {
         <div>
           <h2 className="text-sm font-semibold text-sentinel-textPrimary">Investigation #{id}</h2>
           <p className="text-xs text-slate-500">Investigation workflow and resolution</p>
+          {responseVisible(import.meta.env.VITE_SENTINEL_RESPONSE, user?.role) && inv &&
+            <Link className="text-sky-700 underline" to={`/response?case=${id}&account=${inv.SenderAccountNumber}`}>Fraud response</Link>}
         </div>
       </div>
 

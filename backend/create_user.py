@@ -1,4 +1,4 @@
-"""Interactive CLI to provision analyst/investigator accounts securely.
+"""Interactive CLI to provision staff accounts securely.
 
 Usage:
     python -m backend.create_user
@@ -8,7 +8,7 @@ import getpass
 import re
 import sys
 
-from backend.auth_service import ALLOWED_ROLES, hash_password
+from backend.auth_service import STAFF_ROLES, hash_password
 from backend.db_connection import get_connection
 from backend.password_policy import validate_password_policy
 
@@ -16,10 +16,10 @@ USERNAME_RE = re.compile(r"^[A-Za-z0-9._-]{3,50}$")
 EMAIL_RE = re.compile(r"^[^\s@]+@[^\s@]+\.[^\s@]+$")
 
 
-def create_user_account(
-    username: str, email: str, password: str, role: str = "Analyst"
-) -> int:
-    """Validate inputs, hash password with Argon2id, and insert into users."""
+def prepare_staff_account(
+    username: str, email: str, password: str, role: str = "FRAUD_ANALYST"
+) -> tuple[str, str, str, str]:
+    """Validate and hash a staff identity without opening a connection."""
     cleaned_user = username.strip()
     cleaned_email = email.strip().lower()
 
@@ -30,23 +30,27 @@ def create_user_account(
     if not EMAIL_RE.match(cleaned_email) or len(cleaned_email) > 100:
         raise ValueError("Invalid email address.")
     validate_password_policy(password, username=cleaned_user, email=cleaned_email)
-    if role not in ALLOWED_ROLES:
-        raise ValueError(f"Role must be one of: {', '.join(ALLOWED_ROLES)}.")
+    if role not in STAFF_ROLES:
+        raise ValueError(f"Role must be one of: {', '.join(STAFF_ROLES)}.")
 
-    password_hash = hash_password(password)
+    return cleaned_user, cleaned_email, hash_password(password), role
+
+
+STAFF_INSERT = """
+    INSERT INTO users (username, email, password_hash, role, is_active, status)
+    VALUES (%s, %s, %s, %s, TRUE, 'APPROVED')
+"""
+
+
+def create_user_account(username: str, email: str, password: str, role: str = "FRAUD_ANALYST") -> int:
+    fields = prepare_staff_account(username, email, password, role)
 
     connection = None
     cursor = None
     try:
         connection = get_connection()
         cursor = connection.cursor()
-        cursor.execute(
-            """
-            INSERT INTO users (username, email, password_hash, role, is_active)
-            VALUES (%s, %s, %s, %s, TRUE)
-            """,
-            (cleaned_user, cleaned_email, password_hash, role),
-        )
+        cursor.execute(STAFF_INSERT, fields)
         connection.commit()
         return cursor.lastrowid
     finally:
@@ -61,10 +65,10 @@ def main() -> int:
     try:
         username = input("Username (3-50 chars): ").strip()
         email = input("Email address: ").strip()
-        role_input = input("Role [Analyst / Investigator] (default Analyst): ").strip()
-        role = role_input if role_input else "Analyst"
+        role_input = input("Role [FRAUD_ANALYST / BANK_MANAGER] (default FRAUD_ANALYST): ").strip()
+        role = role_input if role_input else "FRAUD_ANALYST"
 
-        password = getpass.getpass("Password (min 8 chars): ")
+        password = getpass.getpass("Password (min 12 chars): ")
         confirm = getpass.getpass("Confirm password: ")
         if password != confirm:
             print("Error: Passwords do not match.", file=sys.stderr)

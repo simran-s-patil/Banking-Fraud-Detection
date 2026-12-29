@@ -3,6 +3,8 @@
 from datetime import datetime, timedelta, timezone
 
 from fastapi.testclient import TestClient
+import secrets
+
 import pytest
 
 import backend.auth_service as auth_service
@@ -23,7 +25,7 @@ class _FakeAuthDB:
         username: str,
         email: str,
         plain_password: str,
-        role: str = "Analyst",
+        role: str = "FRAUD_ANALYST",
         is_active: bool = True,
     ) -> dict:
         uid = self.next_user_id
@@ -34,7 +36,7 @@ class _FakeAuthDB:
             "email": email.lower(),
             "password_hash": auth_service.hash_password(plain_password),
             "role": role,
-            "is_active": is_active,
+            "is_active": is_active, "status": "APPROVED", "locked_until": None,
         }
         self.users[uid] = user
         return user
@@ -91,7 +93,7 @@ class _FakeCursor:
                 "user_id": user["user_id"],
                 "username": user["username"],
                 "role": user["role"],
-                "is_active": user["is_active"],
+                "is_active": user["is_active"], "status": user["status"], "locked_until": user["locked_until"],
             }
             return
 
@@ -169,12 +171,12 @@ def auth_env(monkeypatch):
     auth_service.login_rate_limiter.reset()
 
     db = _FakeAuthDB()
-    db.add_user("analyst1", "analyst1@bank.test", "StrongPass!123", role="Analyst")
+    db.add_user("analyst1", "analyst1@bank.test", "StrongPass!123", role="FRAUD_ANALYST")
     db.add_user(
         "inactive1",
         "inactive1@bank.test",
         "StrongPass!123",
-        role="Investigator",
+        role="BANK_MANAGER",
         is_active=False,
     )
 
@@ -213,7 +215,7 @@ def test_successful_login_sets_httponly_cookie_and_allows_access(auth_env):
     assert res.status_code == 200
     body = res.json()
     assert body["user"]["username"] == "analyst1"
-    assert body["user"]["role"] == "Analyst"
+    assert body["user"]["role"] == "FRAUD_ANALYST"
     assert "password_hash" not in body["user"]
     assert "csrf_token" in body and len(body["csrf_token"]) == 64
 
@@ -226,7 +228,7 @@ def test_successful_login_sets_httponly_cookie_and_allows_access(auth_env):
     me_body = me_res.json()
     assert me_body["user_id"] == 1
     assert me_body["username"] == "analyst1"
-    assert me_body["role"] == "Analyst"
+    assert me_body["role"] == "FRAUD_ANALYST"
     assert me_body["csrf_token"] == body["csrf_token"]
 
     metrics_res = client.get("/api/v1/overview/metrics")
@@ -359,13 +361,14 @@ def test_missing_auth_secret_fails_closed(monkeypatch):
 
 def test_create_user_account_hashes_password_with_argon2(auth_env):
     _, db = auth_env
+    strong_password = secrets.token_urlsafe(32)
     uid = create_user.create_user_account(
-        "investigator1", "inv1@bank.test", "SuperSecret!99", role="Investigator"
+        "investigator1", "inv1@bank.test", strong_password, role="BANK_MANAGER"
     )
     created = db.users[uid]
     assert created["username"] == "investigator1"
     assert created["password_hash"].startswith("$argon2id$")
-    assert created["password_hash"] != "SuperSecret!99"
+    assert created["password_hash"] != strong_password
 
 
 def test_rehydrate_csrf_on_auth_me_then_logout(auth_env):
@@ -386,3 +389,41 @@ def test_rehydrate_csrf_on_auth_me_then_logout(auth_env):
     )
     assert logout_res.status_code == 200
     assert client.get("/api/v1/auth/me").status_code == 401
+
+
+@pytest.mark.parametrize("change,expected", [
+    ({"is_active": False}, 401), ({"status": "PENDING_APPROVAL"}, 401),
+    ({"status": "REJECTED"}, 401), ({"status": "SUSPENDED"}, 401),
+    ({"locked_until": datetime(2099, 1, 1)}, 401), ({"role": "CUSTOMER"}, 403),
+    ({"role": "SUPER_ADMIN"}, 401),
+])
+def test_current_authority_after_login(auth_env, monkeypatch, change, expected):
+    client, db = auth_env
+    monkeypatch.setenv("SENTINEL_RESPONSE", "1")
+    from backend import containment_service
+    monkeypatch.setattr(containment_service, "summary", lambda: pytest.fail("unauthorized read"))
+    password = secrets.token_urlsafe(32)
+    db.users[1]["password_hash"] = auth_service.hash_password(password)
+    login = client.post("/api/v1/auth/login", json={"identifier": "analyst1", "password": password})
+    assert login.status_code == 200
+    db.users[1].update(change)
+    assert client.get("/api/v1/containment/summary").status_code == expected
+    assert client.get("/api/v1/overview/metrics").status_code == expected
+
+
+@pytest.mark.parametrize("state", ["invalid", "expired", "revoked"])
+def test_response_rejects_unusable_session(auth_env, monkeypatch, state):
+    client, db = auth_env
+    monkeypatch.setenv("SENTINEL_RESPONSE", "1")
+    from backend import containment_service
+    monkeypatch.setattr(containment_service, "summary", lambda: pytest.fail("unauthorized read"))
+    if state == "invalid":
+        client.cookies.set(auth_service.SESSION_COOKIE_NAME, "invalid")
+    else:
+        password = secrets.token_urlsafe(32)
+        db.users[1]["password_hash"] = auth_service.hash_password(password)
+        login = client.post("/api/v1/auth/login", json={"identifier": "analyst1", "password": password})
+        assert login.status_code == 200
+        row = next(iter(db.sessions.values()))
+        row["expires_at" if state == "expired" else "revoked_at"] = datetime(2000, 1, 1)
+    assert client.get("/api/v1/containment/summary").status_code == 401

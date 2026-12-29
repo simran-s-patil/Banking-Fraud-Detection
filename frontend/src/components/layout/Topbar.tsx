@@ -12,6 +12,7 @@ const routeTitles: Record<string, string> = {
   '/alerts':         'Fraud Alert Centre',
   '/investigations': 'Forensic Investigations',
   '/network':        'Network Intelligence',
+  '/response':       'Fraud Response',
 }
 
 function getTitle(pathname: string) {

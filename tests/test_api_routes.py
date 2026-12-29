@@ -9,7 +9,7 @@ from backend.main import app
 
 
 def _override_user():
-    return {"user_id": 1, "username": "janvishegde", "role": "Analyst"}
+    return {"user_id": 1, "username": "synthetic_analyst", "role": "FRAUD_ANALYST"}
 
 
 def _override_session():
@@ -282,7 +282,7 @@ def test_mutating_routes_enforce_csrf_when_authenticated(monkeypatch):
         "session_id": "a" * 64,
         "csrf_token": "b" * 64,
         "expires_at": "2099-01-01T00:00:00+00:00",
-        "user": {"user_id": 1, "username": "janvishegde", "role": "Analyst"},
+        "user": {"user_id": 1, "username": "synthetic_analyst", "role": "FRAUD_ANALYST"},
     }
     monkeypatch.setattr(auth_service, "verify_session_cookie", lambda _: "a" * 64)
     monkeypatch.setattr(auth_service, "get_session_with_user", lambda _: valid_session)

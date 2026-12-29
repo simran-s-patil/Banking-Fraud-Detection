@@ -1,3 +1,5 @@
+import { useAuth } from '../context/AuthContext'
+import { responseVisible } from '../response/access'
 import { useEffect, useState } from 'react'
 import { useParams, Link } from 'react-router-dom'
 import { ArrowLeft, CheckCircle2, ShieldAlert, Search } from 'lucide-react'
@@ -18,6 +20,7 @@ const ALERT_STATUSES: AlertReviewStatus[] = [
 ]
 
 export default function AlertDetail() {
+  const { user } = useAuth()
   const { id } = useParams<{ id: string }>()
   const [alert, setAlert] = useState<FraudAlert | null>(null)
   const [selectedStatus, setSelectedStatus] = useState<AlertReviewStatus>('OPEN')
@@ -78,6 +81,8 @@ export default function AlertDetail() {
           <p className="text-xs text-sentinel-textSecondary">
             Alert details, associated transaction, and review triage
           </p>
+          {responseVisible(import.meta.env.VITE_SENTINEL_RESPONSE, user?.role) && alert?.InvestigationID &&
+            <Link className="text-sky-700 underline" to={`/response?case=${alert.InvestigationID}&account=${alert.SenderAccountNumber}`}>Fraud response</Link>}
         </div>
       </div>
 

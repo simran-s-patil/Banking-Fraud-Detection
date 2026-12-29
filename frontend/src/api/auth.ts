@@ -7,7 +7,7 @@ import { apiClient } from './client'
 export interface AuthUser {
   user_id: number
   username: string
-  role: 'Analyst' | 'Investigator'
+  role: 'FRAUD_ANALYST' | 'BANK_MANAGER' | 'CUSTOMER'
 }
 
 export interface LoginResponse {
