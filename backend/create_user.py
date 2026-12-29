@@ -10,6 +10,7 @@ import sys
 
 from backend.auth_service import ALLOWED_ROLES, hash_password
 from backend.db_connection import get_connection
+from backend.password_policy import validate_password_policy
 
 USERNAME_RE = re.compile(r"^[A-Za-z0-9._-]{3,50}$")
 EMAIL_RE = re.compile(r"^[^\s@]+@[^\s@]+\.[^\s@]+$")
@@ -28,8 +29,7 @@ def create_user_account(
         )
     if not EMAIL_RE.match(cleaned_email) or len(cleaned_email) > 100:
         raise ValueError("Invalid email address.")
-    if len(password) < 8:
-        raise ValueError("Password must be at least 8 characters.")
+    validate_password_policy(password, username=cleaned_user, email=cleaned_email)
     if role not in ALLOWED_ROLES:
         raise ValueError(f"Role must be one of: {', '.join(ALLOWED_ROLES)}.")
 

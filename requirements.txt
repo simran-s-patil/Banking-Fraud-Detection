@@ -1,0 +1,18 @@
+# Backend API and authentication
+fastapi==0.165.0
+uvicorn==0.54.0
+pydantic==2.14.4
+argon2-cffi==25.1.0
+python-dotenv==1.2.4
+
+# Database
+mysql-connector-python==26.10.0
+
+# Machine learning and data processing
+pandas==3.0.2
+numpy==2.4.4
+scikit-learn==1.8.0
+joblib==1.5.3
+shap==0.51.0
+networkx==3.6.1
+zxcvbn==4.5.0
