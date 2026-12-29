@@ -23,6 +23,7 @@ from backend.auth_service import (
     set_session_cookie,
 )
 from backend.db_connection import get_connection, test_connection
+from backend.containment_api import router as containment_router
 from backend import (
     alert_service,
     customer_service,
@@ -42,6 +43,7 @@ app = FastAPI(
     description="Backend API for the Banking Fraud Detection System",
     version="1.0.0",
 )
+app.include_router(containment_router)
 
 
 class LoginRequest(BaseModel):

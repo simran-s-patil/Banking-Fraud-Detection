@@ -17,6 +17,7 @@ const InvestigationDetail     = lazy(() => import('./pages/InvestigationDetail')
 const NetworkIntelligence     = lazy(() => import('./pages/NetworkIntelligence'))
 const Login                   = lazy(() => import('./pages/Login'))
 const NotFound                = lazy(() => import('./pages/NotFound'))
+const FraudResponse           = lazy(() => import('./pages/FraudResponse'))
 
 export default function App() {
   return (
@@ -36,6 +37,8 @@ export default function App() {
               <Route path="investigations"           element={<InvestigationManagement />} />
               <Route path="investigations/:id"       element={<InvestigationDetail />}     />
               <Route path="network"                  element={<NetworkIntelligence />}     />
+              {import.meta.env.VITE_SENTINEL_RESPONSE === '1' &&
+                <Route path="response" element={<FraudResponse />} />}
               <Route path="*"                        element={<NotFound />}                />
             </Route>
           </Route>

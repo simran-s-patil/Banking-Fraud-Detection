@@ -21,6 +21,8 @@ const navItems = [
   { to: '/alerts',         label: 'Fraud Alerts',   icon: ShieldAlert     },
   { to: '/investigations', label: 'Investigations', icon: Search          },
   { to: '/network',        label: 'Network Intel',  icon: Network         },
+  ...(import.meta.env.VITE_SENTINEL_RESPONSE === '1'
+    ? [{ to: '/response', label: 'Fraud Response', icon: ShieldCheck }] : []),
 ]
 
 interface SidebarProps {

@@ -153,6 +153,8 @@ export default function CustomerDetail() {
                         <tr key={acc.AccountNumber}>
                           <td className="font-mono font-medium text-sentinel-textPrimary">
                             {acc.AccountNumber}
+                            {import.meta.env.VITE_SENTINEL_RESPONSE === '1' &&
+                              <Link className="block text-sky-700 underline" to={`/response?account=${acc.AccountNumber}`}>Fraud response</Link>}
                           </td>
                           <td className="text-xs text-sentinel-textSecondary">{acc.AccountType}</td>
                           <td className="text-right font-mono font-semibold text-sentinel-textPrimary tabular-nums">

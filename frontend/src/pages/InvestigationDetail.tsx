@@ -97,6 +97,8 @@ export default function InvestigationDetail() {
         <div>
           <h2 className="text-sm font-semibold text-sentinel-textPrimary">Investigation #{id}</h2>
           <p className="text-xs text-slate-500">Investigation workflow and resolution</p>
+          {import.meta.env.VITE_SENTINEL_RESPONSE === '1' && inv &&
+            <Link className="text-sky-700 underline" to={`/response?case=${id}&account=${inv.SenderAccountNumber}`}>Fraud response</Link>}
         </div>
       </div>
 

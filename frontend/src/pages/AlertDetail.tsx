@@ -78,6 +78,8 @@ export default function AlertDetail() {
           <p className="text-xs text-sentinel-textSecondary">
             Alert details, associated transaction, and review triage
           </p>
+          {import.meta.env.VITE_SENTINEL_RESPONSE === '1' && alert?.InvestigationID &&
+            <Link className="text-sky-700 underline" to={`/response?case=${alert.InvestigationID}&account=${alert.SenderAccountNumber}`}>Fraud response</Link>}
         </div>
       </div>
 
