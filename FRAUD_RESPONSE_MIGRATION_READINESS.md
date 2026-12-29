@@ -39,7 +39,7 @@ From database/migrations run `shasum -a 256 -c 005_SHA256SUMS`. The draft histor
 ```text
 370fc323378b3a17ecbc5e35706548b56eba2c1e5b73208e4402183802fb97ae  005_fraud_response.sql
 830c87f69e0204e4acd2e4362e16da7ef7b7524ad4545798354ac0097a3fd391  005_fraud_response_preflight.sql
-037ffdc224849c0cd74011b9c927654a59114337cc83340d0ca1395a8ea021b8  005_fraud_response_rollback.sql
+6956609a6733c68c04191cf135fa3784c4cda58e01183416d432723bd305ec07  005_fraud_response_rollback.sql
 c1c62931c6c0b84219438ef8e4e207c66cc76c7e2b0e7c53c96bc09ca88e1788  005_fraud_response_validate.sql
 cd221a08ba1078f6d31a0c0f354f57bf29eac0f127e44d4e035f9664345ddd4f  005_PRIVILEGES.md
 ```
