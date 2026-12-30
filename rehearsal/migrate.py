@@ -7,7 +7,8 @@ import re
 
 import mysql.connector
 
-from rehearsal.guard import ACCOUNTS, PORT, TARGET, check_scope, connect, require, rows, secret
+from rehearsal.guard import (ACCOUNTS, PORT, TARGET, check_scope, connect, require,
+                             response_view_matches, rows, secret)
 from rehearsal.sql_review import FILES, statements
 
 BASE = dict(Account=800, AccountType=2, Customer=500, Merchant=60, Transaction=20000,
@@ -77,8 +78,11 @@ def baseline(c, stage):
         routines.update(["sp_lock_response_sender","sp_apply_response"])
     require({r[0] for r in rows(c,"SELECT routine_name FROM information_schema.routines WHERE routine_schema=DATABASE()")}
             == routines,"Routine visibility or collision")
-    require(rows(c,"SELECT table_name FROM information_schema.views WHERE table_schema=DATABASE()")
-            == ([("Response_Resources",)] if stage==6 else []),"Unexpected views")
+    views = rows(c, "SELECT table_name FROM information_schema.views WHERE table_schema=DATABASE()")
+    if stage == 6:
+        require(len(views) == 1 and response_view_matches(c, views[0][0]), "Unexpected views")
+    else:
+        require(not views, "Unexpected views")
 
 
 TRIGGERS = {

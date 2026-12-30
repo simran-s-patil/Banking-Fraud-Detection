@@ -87,3 +87,33 @@ def test_wrong_schema_contract(monkeypatch):
     monkeypatch.setattr(guard,"rows",lambda *_: [])
     with pytest.raises(RuntimeError, match="005"):
         guard.post005(None)
+
+
+@pytest.mark.parametrize("name,mode,kind,valid", [
+    ("Response_Resources", 0, "VIEW", True),
+    ("Response_Resources", 2, "VIEW", True),
+    ("response_resources", 2, "VIEW", True),
+    ("response_resources", 0, "VIEW", False),
+    ("response_resources", 2, "BASE TABLE", False),
+    ("other_view", 2, "VIEW", False),
+])
+def test_response_view_metadata(monkeypatch, name, mode, kind, valid):
+    objects = [(table, "BASE TABLE") for table in (
+        "Containment_Request", "Action_Approval", "Response_Position", "Fraud_Audit_Log")]
+    objects.append((name, kind))
+    results = iter([objects, [("role", "enum('CUSTOMER','BANK_MANAGER','FRAUD_ANALYST')"),
+                              ("status", ""), ("locked_until", ""), ("is_active", "")],
+                    [(2,)], [(2,)], [(1,)]])
+
+    def read(conn, sql):
+        if sql == "SELECT @@lower_case_table_names":
+            return [(mode,)]
+        return next(results)
+
+    monkeypatch.setattr(guard, "rows", read)
+    if valid:
+        guard.post005(None)
+        assert next(results, None) is None
+    else:
+        with pytest.raises(RuntimeError, match="Missing 005 objects"):
+            guard.post005(None)

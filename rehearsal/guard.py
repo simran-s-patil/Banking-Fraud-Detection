@@ -128,13 +128,22 @@ def verify_restricted(user, grants):
     require(capabilities(grants) == capabilities(approved[user]), "Unexpected account rights")
 
 
+def response_view_matches(c, name):
+    # MySQL on macOS can report a lowercase view even with mixed-case table names.
+    return name == "Response_Resources" or (
+        name == "response_resources" and rows(c, "SELECT @@lower_case_table_names") == [(2,)]
+    )
+
+
 def post005(c):
-    objects = dict(rows(c, """SELECT table_name,table_type FROM information_schema.tables
+    objects = rows(c, """SELECT table_name,table_type FROM information_schema.tables
         WHERE table_schema=DATABASE() AND table_name IN
-        ('Containment_Request','Action_Approval','Response_Position','Fraud_Audit_Log','Response_Resources')"""))
-    require(objects == {"Containment_Request":"BASE TABLE", "Action_Approval":"BASE TABLE",
-                        "Response_Position":"BASE TABLE", "Fraud_Audit_Log":"BASE TABLE",
-                        "Response_Resources":"VIEW"}, "Missing 005 objects")
+        ('Containment_Request','Action_Approval','Response_Position','Fraud_Audit_Log','Response_Resources')""")
+    tables = {name for name, kind in objects if kind == "BASE TABLE"}
+    views = [name for name, kind in objects if kind == "VIEW"]
+    require(len(objects) == 5 and tables == {"Containment_Request", "Action_Approval",
+                                            "Response_Position", "Fraud_Audit_Log"}
+            and len(views) == 1 and response_view_matches(c, views[0]), "Missing 005 objects")
     cols = dict(rows(c,"""SELECT column_name,column_type FROM information_schema.columns
         WHERE table_schema=DATABASE() AND table_name='users'"""))
     require(cols.get("role") == "enum('CUSTOMER','BANK_MANAGER','FRAUD_ANALYST')" and
